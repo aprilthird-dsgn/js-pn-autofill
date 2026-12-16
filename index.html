@@ -4801,6 +4801,385 @@
       }
     });
 
+    function closeFormPlusMenu() {
+      if (!formPlusMenu) return;
+      formPlusMenu.classList.add('hidden');
+      formPlusMenu.classList.remove('flex');
+    }
+
+    function computeContentHash(bufferOrStr) {
+      let hash = 2166136261;
+      if (bufferOrStr instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(bufferOrStr);
+        for (let i = 0; i < bytes.length; i += 1) {
+          hash ^= bytes[i];
+          hash = Math.imul(hash, 16777619);
+        }
+      } else {
+        const str = String(bufferOrStr || '');
+        for (let i = 0; i < str.length; i += 1) {
+          hash ^= str.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+      }
+      return (hash >>> 0).toString(16);
+    }
+
+    function extractMockDataFromUploadedFile(fileName) {
+      const lower = String(fileName || '').toLowerCase();
+      if (lower.includes('anna')) {
+        return {
+          ownerKey: 'anna',
+          ownerName: 'Anna Kovaleva',
+          docDate: 'Dec 15',
+          fields: {
+            fullName: 'Anna Kovaleva',
+            phone: '(503) 555-0199',
+            prevRent1: '2,150',
+            employer: 'Pacific Northwest Studio'
+          }
+        };
+      }
+      if (lower.includes('updated') || lower.includes('estimate') || lower.includes('lease')) {
+        return {
+          ownerKey: 'personal',
+          ownerName: 'Alex Michael Mercer',
+          docDate: 'Dec 16',
+          fields: {
+            prevAddress1: '1180 SW 10th Ave, Apt 204',
+            prevRent1: '2,100',
+            moveInDate: '01152027',
+            supervisorPhone: '(503) 555-0174'
+          }
+        };
+      }
+      if (lower.includes('paystub') || lower.includes('income') || lower.includes('w2') || lower.includes('tax')) {
+        return {
+          ownerKey: 'personal',
+          ownerName: 'Alex Michael Mercer',
+          docDate: 'Dec 15',
+          fields: {
+            employer: 'Cascade Systems Corp.',
+            income: '9,350.00',
+            moveInDate: '01152027'
+          }
+        };
+      }
+      return {
+        ownerKey: 'personal',
+        ownerName: 'Alex Michael Mercer',
+        docDate: getFormattedTodayShortText(),
+        fields: {
+          zip: '97205',
+          moveInDate: '01152027',
+          employer: 'Cascade Systems Corp.'
+        }
+      };
+    }
+
+    function processExtractedSourcePayload({ sourceLabel, docDate, fields, contentHash }) {
+      const todayBadge = docDate || getFormattedTodayShortText();
+      let newCount = 0;
+      let matchCount = 0;
+      let conflictCount = 0;
+      let unusedCount = 0;
+      const directFillData = {};
+
+      Object.entries(fields || {}).forEach(([key, incomingVal]) => {
+        if (key === 'employmentType' || key === 'pets' || key === 'evicted') {
+          const currentChoice = checkboxGroups[key];
+          if (!currentChoice) {
+            directFillData[key] = incomingVal;
+            newCount += 1;
+            const qIdx = pendingQuestionsQueue.findIndex(q => q.key === key);
+            if (qIdx !== -1) {
+              const [resolvedQ] = pendingQuestionsQueue.splice(qIdx, 1);
+              resolvedQuestionsHistory.push({
+                ...resolvedQ,
+                answerDisplay: incomingVal,
+                shortLabel: key === 'pets' ? `Pets: ${incomingVal}` : incomingVal
+              });
+            }
+          } else if (normalizeForSemanticComparison(key, currentChoice) === normalizeForSemanticComparison(key, incomingVal)) {
+            matchCount += 1;
+          } else {
+            conflictCount += 1;
+          }
+          return;
+        }
+
+        const targets = getInputsForSemanticKey(key);
+        if (targets.length === 0) {
+          unusedCount += 1;
+          return;
+        }
+
+        const existingVal = key === 'ssn'
+          ? rawSsnDigits
+          : targets.map(i => i.value.trim()).join('');
+        const existingSource = targets[0]?.dataset.afSource || 'Current in form';
+        const isConfirmed = userConfirmedFieldKeys.has(key);
+
+        if (!existingVal && !isConfirmed) {
+          directFillData[key] = incomingVal;
+          newCount += 1;
+          if (key === 'moveInDate') {
+            const qIdx = pendingQuestionsQueue.findIndex(q => q.key === 'moveInDate');
+            if (qIdx !== -1) {
+              const [resolvedQ] = pendingQuestionsQueue.splice(qIdx, 1);
+              resolvedQuestionsHistory.push({
+                ...resolvedQ,
+                answerDisplay: formatDobDigits(incomingVal),
+                shortLabel: formatDobDigits(incomingVal)
+              });
+            }
+          }
+          return;
+        }
+
+        const normExisting = normalizeForSemanticComparison(key, existingVal);
+        const normIncoming = normalizeForSemanticComparison(key, incomingVal);
+
+        if (normExisting === normIncoming && !isConfirmed) {
+          matchCount += 1;
+          return;
+        }
+
+        conflictCount += 1;
+        const existingPrio = getSourcePriorityForKey(key, existingSource);
+        const incomingPrio = getSourcePriorityForKey(key, sourceLabel);
+        const recommendedChoice = (!isConfirmed && incomingPrio >= existingPrio) ? 'incoming' : 'existing';
+        const recSource = recommendedChoice === 'incoming' ? sourceLabel : existingSource;
+
+        pendingConflictsQueue.push({
+          id: `src-${key}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          key,
+          label: semanticFieldLabels[key] || key,
+          existingVal: key === 'dob' || key === 'moveInDate' ? formatDobDigits(existingVal) : (existingVal || '(empty)'),
+          existingSource,
+          existingDate: 'current',
+          incomingVal: key === 'dob' || key === 'moveInDate' ? formatDobDigits(incomingVal) : incomingVal,
+          incomingSource: sourceLabel,
+          incomingDate: todayBadge,
+          recommendedChoice,
+          reason: isConfirmed
+            ? 'You already confirmed the current value for this field.'
+            : getConflictRecommendationReason(key, recSource)
+        });
+        totalDiscrepanciesCount = resolvedConflictsHistory.length + pendingConflictsQueue.length;
+      });
+
+      if (Object.keys(directFillData).length > 0) {
+        populateDocumentFields(directFillData, sourceLabel, { animate: true });
+      }
+      updateFieldCounter();
+
+      if (contentHash) {
+        usedSourceContentHashes.add(`${contentHash}::${sourceLabel}`);
+      }
+
+      if (!isPrefillExecuted) {
+        isPrefillExecuted = true;
+        if (formInitialDetectionMsg) formInitialDetectionMsg.classList.add('hidden');
+      }
+
+      const totalFound = newCount + matchCount + conflictCount + unusedCount;
+      const bullets = [];
+      if (newCount > 0) bullets.push(`<li><strong>${newCount}</strong> new — filled</li>`);
+      if (matchCount > 0) bullets.push(`<li><strong>${matchCount}</strong> match current values</li>`);
+      if (conflictCount > 0) bullets.push(`<li><strong>${conflictCount}</strong> ${conflictCount === 1 ? 'conflict' : 'conflicts'} — added to review</li>`);
+      if (unusedCount > 0) bullets.push(`<li><strong>${unusedCount}</strong> not used in this form</li>`);
+
+      const summaryHtml = (newCount === 0 && conflictCount === 0)
+        ? `<div class="text-[12.5px] text-[#18191c] leading-[1.45]">Checked <strong>${totalFound}</strong> fields in <strong>${sourceLabel}</strong> — everything matches. Nothing to change.</div>`
+        : `
+          <div class="text-[12.5px] text-[#18191c] leading-[1.45]">
+            <div>Read <strong>${sourceLabel}</strong>: found <strong>${totalFound}</strong> ${totalFound === 1 ? 'field' : 'fields'}.</div>
+            <ul class="list-disc pl-4 mt-1 space-y-0.5 text-[#363a43]">${bullets.join('')}</ul>
+          </div>
+        `;
+
+      appendAssistantBubble('ai', summaryHtml, {
+        onComplete: () => {
+          if (pendingConflictsQueue.length > 0) {
+            stepCompletionSummary.discrepancies = null;
+            activateWorkflowStep('discrepancies');
+          } else {
+            activateWorkflowStep(getFirstUnfinishedStepId());
+          }
+        }
+      });
+    }
+
+    function handleUploadedFileInFormAssistant(file) {
+      if (!file) return;
+      pauseCurrentActiveStepCard();
+      appendAssistantBubble('user', `Uploaded ${file.name}`);
+
+      const statusBubble = document.createElement('div');
+      statusBubble.className = 'text-[12.5px] text-[#68707e] flex items-center gap-2 py-0.5';
+      statusBubble.innerHTML = `
+        <span class="inline-flex items-center gap-[3px]" aria-hidden="true"><span class="gemini-dot"></span><span class="gemini-dot"></span><span class="gemini-dot"></span></span>
+        <span>Reading <strong class="text-[#18191c]">${file.name}</strong>…</span>
+      `;
+      formAssistantMessages.appendChild(statusBubble);
+      formAssistantMessages.scrollTop = formAssistantMessages.scrollHeight;
+
+      const reader = new FileReader();
+      reader.onerror = () => {
+        statusBubble.remove();
+        appendAssistantBubble(
+          'ai',
+          `<div class="text-[12.5px] text-[#dc2626] leading-[1.45]">Couldn't read <strong>${file.name}</strong>: file could not be opened.</div>`,
+          { onComplete: () => resumeActiveFlow() }
+        );
+      };
+
+      reader.onload = () => {
+        setTimeout(() => {
+          statusBubble.remove();
+          const contentHash = computeContentHash(reader.result || `${file.name}:${file.size}:${file.lastModified}`);
+          const existingDuplicateEntry = Array.from(usedSourceContentHashes).find(entry => entry.startsWith(`${contentHash}::`));
+
+          if (existingDuplicateEntry) {
+            const existingName = existingDuplicateEntry.split('::')[1] || file.name;
+            appendAssistantBubble(
+              'ai',
+              `<div class="text-[12.5px] text-[#18191c] leading-[1.45]"><strong>${file.name}</strong> is identical to <strong>${existingName}</strong> — no new data.</div>`,
+              { onComplete: () => resumeActiveFlow() }
+            );
+            return;
+          }
+
+          const extracted = extractMockDataFromUploadedFile(file.name);
+          const currentApplicantLabel = document.getElementById('selectedRecipientLabel')?.textContent?.trim() || 'Alex Mercer';
+
+          if (extracted.ownerKey !== selectedRecipientKey) {
+            const ownerCard = document.createElement('div');
+            ownerCard.className = 'w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5';
+            ownerCard.innerHTML = `
+              <div class="text-[12.5px] text-[#18191c] leading-[1.45]">
+                <strong>${file.name}</strong> appears to belong to <strong>${extracted.ownerName}</strong>, while this form is for <strong>${currentApplicantLabel}</strong>.
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <button type="button" class="owner-use-current-btn w-full h-8 px-3 rounded-[9px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer">
+                  Use for ${currentApplicantLabel}
+                </button>
+                <button type="button" class="owner-skip-file-btn w-full h-8 px-3 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#f6f7f9] text-[#18191c] text-[12px] font-medium cursor-pointer">
+                  Don't use this file
+                </button>
+              </div>
+            `;
+            formAssistantMessages.appendChild(ownerCard);
+            formAssistantMessages.scrollTop = formAssistantMessages.scrollHeight;
+
+            ownerCard.querySelector('.owner-use-current-btn')?.addEventListener('click', () => {
+              ownerCard.remove();
+              processExtractedSourcePayload({
+                sourceLabel: file.name,
+                docDate: extracted.docDate,
+                fields: extracted.fields,
+                contentHash
+              });
+            });
+
+            ownerCard.querySelector('.owner-skip-file-btn')?.addEventListener('click', () => {
+              ownerCard.remove();
+              appendAssistantBubble(
+                'ai',
+                `<div class="text-[12.5px] text-[#68707e]">Skipped <strong>${file.name}</strong>.</div>`,
+                { onComplete: () => resumeActiveFlow() }
+              );
+            });
+            return;
+          }
+
+          processExtractedSourcePayload({
+            sourceLabel: file.name,
+            docDate: extracted.docDate,
+            fields: extracted.fields,
+            contentHash
+          });
+        }, 320);
+      };
+
+      reader.readAsArrayBuffer(file);
+    }
+
+    const formHiddenFileInput = document.getElementById('formHiddenFileInput');
+    document.getElementById('uploadDonorFileBtn')?.addEventListener('click', () => {
+      closeFormPlusMenu();
+      if (!formHiddenFileInput) return;
+      formHiddenFileInput.accept = '.pdf,.doc,.docx,.txt,.csv,.json';
+      formHiddenFileInput.value = '';
+      formHiddenFileInput.click();
+    });
+
+    document.getElementById('uploadDonorImageBtn')?.addEventListener('click', () => {
+      closeFormPlusMenu();
+      if (!formHiddenFileInput) return;
+      formHiddenFileInput.accept = 'image/*';
+      formHiddenFileInput.value = '';
+      formHiddenFileInput.click();
+    });
+
+    formHiddenFileInput?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        handleUploadedFileInFormAssistant(file);
+      }
+    });
+
+    formPlusMenu?.querySelectorAll('.donor-doc-item').forEach(btn => {
+      const donorKey = btn.dataset.donor;
+      const entry = recentDonorCatalog[donorKey];
+      if (!entry) return;
+
+      btn.addEventListener('mouseenter', () => {
+        highlightPreviewFieldsForKeys(Object.keys(entry.data));
+      });
+      btn.addEventListener('mouseleave', () => {
+        clearPreviewFieldHighlights();
+      });
+      btn.addEventListener('click', () => {
+        closeFormPlusMenu();
+        clearPreviewFieldHighlights();
+        pauseCurrentActiveStepCard();
+        appendAssistantBubble('user', `Use ${entry.sourceLabel}`);
+        processExtractedSourcePayload({
+          sourceLabel: entry.sourceLabel,
+          docDate: 'Dec 13',
+          fields: entry.data,
+          contentHash: `preset-donor-${donorKey}`
+        });
+      });
+    });
+
+    formPlusMenu?.querySelectorAll('.vault-profile-item').forEach(btn => {
+      const profileKey = btn.dataset.profile;
+      const profileEntry = vaultProfilesCatalog[profileKey];
+      if (!profileEntry) return;
+
+      btn.addEventListener('mouseenter', () => {
+        highlightPreviewFieldsForKeys(Object.keys(profileEntry.data));
+      });
+      btn.addEventListener('mouseleave', () => {
+        clearPreviewFieldHighlights();
+      });
+      btn.addEventListener('click', () => {
+        closeFormPlusMenu();
+        clearPreviewFieldHighlights();
+        pauseCurrentActiveStepCard();
+        appendAssistantBubble('user', `Use ${profileEntry.label}`);
+        processExtractedSourcePayload({
+          sourceLabel: profileEntry.label,
+          docDate: 'saved',
+          fields: profileEntry.data,
+          contentHash: `preset-profile-${profileKey}`
+        });
+      });
+    });
+
     document.getElementById('signToolbarPlaceSignBtn')?.addEventListener('click', () => {
       placeInteractiveSignatureAndDate();
     });
