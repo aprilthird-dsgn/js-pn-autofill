@@ -4506,20 +4506,16 @@
     }
 
     function resumeActiveFlow() {
-      const nextStep = getFirstUnfinishedStepId();
+      const nextStep = activeWorkflowStep || getFirstUnfinishedStepId();
       activateWorkflowStep(nextStep);
     }
 
-    function bindFeedbackButtons(container) {
-      container.querySelector('.msg-copy-btn')?.addEventListener('click', () => {
-        const text = container.querySelector('.ai-msg-body')?.textContent?.trim() || '';
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (_) {}
-        ta.remove();
-        showToast('Copied to clipboard');
+    function showOnboardingTooltip() {
+      if (!autofillOnboardingTooltip) return;
+      updateConfirmPrefillButtonLabel();
+      autofillOnboardingTooltip.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        autofillOnboardingTooltip.classList.remove('opacity-0', 'translate-y-1');
       });
     }
 
@@ -4528,19 +4524,49 @@
       autofillOnboardingTooltip.classList.add('opacity-0', 'translate-y-1');
       setTimeout(() => {
         autofillOnboardingTooltip.classList.add('hidden');
-      }, 220);
+      }, 250);
     }
 
-    function showOnboardingTooltip() {
-      if (!autofillOnboardingTooltip || currentMode !== 'edit') return;
-      updateConfirmPrefillButtonLabel();
-      autofillOnboardingTooltip.classList.remove('hidden');
+    function bindFeedbackButtons(bubble) {
+      bubble.querySelector('.msg-copy-btn')?.addEventListener('click', () => {
+        const text = bubble.querySelector('.ai-msg-body')?.textContent || '';
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+        showToast('Copied to clipboard');
+      });
+      bubble.querySelector('.msg-like-btn')?.addEventListener('click', () => showToast('Thanks for the feedback'));
+      bubble.querySelector('.msg-dislike-btn')?.addEventListener('click', () => showToast('Feedback noted'));
+    }
+
+    function showScanOverlayAnimation() {
+      if (!aiScanOverlay) return;
+      const beam = aiScanOverlay.querySelector('.nb-scan-beam');
+      if (beam) {
+        beam.style.animation = 'none';
+        void beam.offsetWidth;
+        beam.style.animation = '';
+      }
+      aiScanOverlay.classList.remove('hidden', 'opacity-0');
+      aiScanOverlay.classList.add('flex');
       requestAnimationFrame(() => {
-        autofillOnboardingTooltip.classList.remove('opacity-0', 'translate-y-1');
+        aiScanOverlay.classList.remove('opacity-0');
       });
     }
 
-    function activateAutofillWorkspace() {
+    function hideScanOverlayAnimation() {
+      if (!aiScanOverlay) return;
+      aiScanOverlay.classList.add('opacity-0');
+      setTimeout(() => {
+        aiScanOverlay.classList.add('hidden');
+        aiScanOverlay.classList.remove('flex');
+      }, 350);
+    }
+
+    function activateAutofillWorkspace({ withScanAnimation = false } = {}) {
       currentMode = 'autofill';
       hideOnboardingTooltip();
       document.querySelectorAll('.mode-tab').forEach(t => {
@@ -4555,14 +4581,43 @@
         signFloatingToolbar.classList.add('hidden');
         signFloatingToolbar.classList.remove('flex');
       }
-      documentSheet.classList.add('autofill-active');
-      if (fieldProgressPill) {
-        fieldProgressPill.classList.remove('hidden');
-        fieldProgressPill.classList.add('flex');
-      }
-      updateFieldCounter();
       setSidebarAssistantMode(true);
       toggleAiSidebar(true);
+
+      if (withScanAnimation) {
+        if (formAnalyzingState) {
+          formAnalyzingState.classList.remove('hidden');
+          formAnalyzingState.classList.add('flex');
+        }
+        if (formInitialDetectionMsg) formInitialDetectionMsg.classList.add('hidden');
+        showScanOverlayAnimation();
+        clearTimeout(activeScanTimer);
+        activeScanTimer = setTimeout(() => {
+          hideScanOverlayAnimation();
+          if (formAnalyzingState) {
+            formAnalyzingState.classList.add('hidden');
+            formAnalyzingState.classList.remove('flex');
+          }
+          if (!isPrefillExecuted && formInitialDetectionMsg) {
+            formInitialDetectionMsg.classList.remove('hidden');
+          }
+          documentSheet.classList.add('autofill-active');
+          if (fieldProgressPill) {
+            fieldProgressPill.classList.remove('hidden');
+            fieldProgressPill.classList.add('flex');
+          }
+          updateFieldCounter();
+          syncProgressPillToDocumentCenter();
+        }, 1650);
+      } else {
+        documentSheet.classList.add('autofill-active');
+        if (fieldProgressPill) {
+          fieldProgressPill.classList.remove('hidden');
+          fieldProgressPill.classList.add('flex');
+        }
+        updateFieldCounter();
+        syncProgressPillToDocumentCenter();
+      }
     }
 
     function runInitialDocumentScan({ openAutofillAfter = false } = {}) {
@@ -4570,19 +4625,21 @@
       isScanningDocument = true;
       if (autofillScanningLoader) autofillScanningLoader.classList.remove('hidden');
       if (autofillCounter) autofillCounter.classList.add('hidden');
+      showScanOverlayAnimation();
 
       activeScanTimer = setTimeout(() => {
         isScanningDocument = false;
         hasDetectedFieldsOnce = true;
+        hideScanOverlayAnimation();
         if (autofillScanningLoader) autofillScanningLoader.classList.add('hidden');
         if (autofillCounter) autofillCounter.classList.remove('hidden');
         updateFieldCounter();
         if (openAutofillAfter) {
-          activateAutofillWorkspace();
+          activateAutofillWorkspace({ withScanAnimation: true });
         } else {
           showOnboardingTooltip();
         }
-      }, 650);
+      }, 1500);
     }
 
     // Mode tabs (Edit / Auto-fill / Sign)
@@ -4590,7 +4647,7 @@
       tab.addEventListener('click', () => {
         const targetMode = tab.dataset.mode;
         if (targetMode === 'autofill') {
-          activateAutofillWorkspace();
+          activateAutofillWorkspace({ withScanAnimation: false });
           return;
         }
         currentMode = targetMode;
@@ -4633,7 +4690,7 @@
     });
 
     // Onboarding tooltip & AI orb / sidebar controls
-    tryAutofillCtaBtn?.addEventListener('click', activateAutofillWorkspace);
+    tryAutofillCtaBtn?.addEventListener('click', () => activateAutofillWorkspace({ withScanAnimation: false }));
     skipAutofillCtaBtn?.addEventListener('click', hideOnboardingTooltip);
     closeOnboardingTooltipX?.addEventListener('click', hideOnboardingTooltip);
 
@@ -4646,7 +4703,7 @@
       toggleAiSidebar();
     });
 
-    document.getElementById('sidebarAutofillBtn')?.addEventListener('click', activateAutofillWorkspace);
+    document.getElementById('sidebarAutofillBtn')?.addEventListener('click', () => activateAutofillWorkspace({ withScanAnimation: false }));
     closeAiSidebarBtn?.addEventListener('click', () => toggleAiSidebar(false));
     closeFormAssistantBtn?.addEventListener('click', () => toggleAiSidebar(false));
 
