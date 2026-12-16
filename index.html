@@ -272,6 +272,19 @@
       transition: all 0.15s ease;
     }
 
+    .doc-checkbox[data-checked="true"]::after {
+      content: "";
+      position: absolute;
+      width: 4px;
+      height: 8px;
+      border-right: 2px solid #1d4ed8;
+      border-bottom: 2px solid #1d4ed8;
+      transform: rotate(40deg);
+      top: -1.5px;
+      left: 2.5px;
+      pointer-events: none;
+    }
+
     /* Auto-fill Mode Field Highlighting (Empty vs Filled) */
     .autofill-active .af-field-empty {
       background-color: rgba(79, 91, 213, 0.14) !important;
@@ -701,6 +714,24 @@
         filter: blur(0);
         transform: translateY(0);
       }
+    }
+
+    @keyframes aiWordAppear {
+      0% {
+        opacity: 0;
+        filter: blur(2.5px);
+        transform: translateY(2px);
+      }
+      100% {
+        opacity: 1;
+        filter: blur(0);
+        transform: translateY(0);
+      }
+    }
+
+    .ai-word-token {
+      display: inline;
+      animation: aiWordAppear 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
     .gemini-stream-reveal {
@@ -1615,7 +1646,7 @@
                 </label>
               </div>
 
-              <div class="px-2 pt-1 pb-0.5 text-[11px] text-[#68707e] leading-[1.35]">
+              <div class="px-2 py-1 text-[10.5px] text-[#68707e] leading-[1.35]">
                 47 other documents excluded — different names or no matching fields.
               </div>
 
@@ -1860,6 +1891,9 @@
     const scaleWrapper = document.getElementById('scaleWrapper');
     const documentSheet = document.getElementById('documentSheet');
     const zoomLabel = document.getElementById('zoomLabel');
+    const floatingToolbar = document.getElementById('floatingToolbar');
+    const signFloatingToolbar = document.getElementById('signFloatingToolbar');
+    const fieldProgressPill = document.getElementById('fieldProgressPill');
     const sheetWidth = 650;
     const sheetHeight = 842;
 
@@ -1873,8 +1907,34 @@
       if (isPopoverOpen && window.innerWidth >= 768) {
         const popoverOffset = aiSidebar.offsetWidth + 32; // popover width + right margin + breathing space
         viewport.style.paddingRight = `${popoverOffset}px`;
+        const shiftPx = Math.round((popoverOffset - 24) / 2);
+        if (floatingToolbar) {
+          floatingToolbar.style.transform = `translateX(-${shiftPx}px)`;
+          floatingToolbar.style.maxWidth = `calc(96% - ${popoverOffset - 16}px)`;
+        }
+        if (signFloatingToolbar) {
+          signFloatingToolbar.style.transform = `translateX(-${shiftPx}px)`;
+        }
       } else {
         viewport.style.paddingRight = '';
+        if (floatingToolbar) {
+          floatingToolbar.style.transform = '';
+          floatingToolbar.style.maxWidth = '';
+        }
+        if (signFloatingToolbar) {
+          signFloatingToolbar.style.transform = '';
+        }
+      }
+      syncProgressPillToDocumentCenter();
+    }
+
+    function syncProgressPillToDocumentCenter() {
+      if (!fieldProgressPill || !scaleWrapper) return;
+      const docRect = scaleWrapper.getBoundingClientRect();
+      if (docRect.width > 0) {
+        const docCenterX = Math.round(docRect.left + docRect.width / 2);
+        fieldProgressPill.style.left = `${docCenterX}px`;
+        fieldProgressPill.style.marginLeft = '0px';
       }
     }
 
@@ -1905,6 +1965,7 @@
       scaleWrapper.style.width = `${scaledW}px`;
       scaleWrapper.style.height = `${scaledH}px`;
       zoomLabel.textContent = isAutoFit ? 'Fit' : `${Math.round(currentScale * 100)}%`;
+      requestAnimationFrame(syncProgressPillToDocumentCenter);
     }
 
     window.addEventListener('resize', fitDocumentToViewport);
@@ -1931,12 +1992,9 @@
     const afFieldSourceToastTag = document.getElementById('afFieldSourceToastTag');
     const afFieldSourceTagText = document.getElementById('afFieldSourceTagText');
     const afInlineFieldHint = document.getElementById('afInlineFieldHint');
-    const fieldProgressPill = document.getElementById('fieldProgressPill');
     const pillFilledCount = document.getElementById('pillFilledCount');
     const pillTotalCount = document.getElementById('pillTotalCount');
     const nextEmptyFieldBtn = document.getElementById('nextEmptyFieldBtn');
-    const floatingToolbar = document.getElementById('floatingToolbar');
-    const signFloatingToolbar = document.getElementById('signFloatingToolbar');
     const aiScanOverlay = document.getElementById('aiScanOverlay');
     const standardChatView = document.getElementById('standardChatView');
     const formAssistantView = document.getElementById('formAssistantView');
@@ -1944,6 +2002,15 @@
     const formAnalyzingStepText = document.getElementById('formAnalyzingStepText');
     const formInitialDetectionMsg = document.getElementById('formInitialDetectionMsg');
     const initialStarterActionsList = document.getElementById('initialStarterActionsList');
+    const thinStepProgressWrapper = document.getElementById('thinStepProgressWrapper');
+    const thinStepProgressBtn = document.getElementById('thinStepProgressBtn');
+    const thinStepProgressText = document.getElementById('thinStepProgressText');
+    const thinStepChevron = document.getElementById('thinStepChevron');
+    const expandedStepsPopover = document.getElementById('expandedStepsPopover');
+    const prefillSourcesList = document.getElementById('prefillSourcesList');
+    const confirmBatchPrefillBtn = document.getElementById('confirmBatchPrefillBtn');
+    const confirmBatchPrefillLabel = document.getElementById('confirmBatchPrefillLabel');
+    const toggleEditSourcesBtn = document.getElementById('toggleEditSourcesBtn');
 
     let currentMode = 'edit';
     let hasDetectedFieldsOnce = false;
@@ -1954,1578 +2021,8 @@
     let activeScanTimer = null;
     let sourceTagTimer = null;
     let rawSsnDigits = '';
-
-    const aiChatSidebar = document.getElementById('aiChatSidebar');
-    const aiOrbBtn = document.getElementById('aiOrbBtn');
-    const closeAiSidebarBtn = document.getElementById('closeAiSidebarBtn');
-    const closeFormAssistantBtn = document.getElementById('closeFormAssistantBtn');
-    const formAssistantMessages = document.getElementById('formAssistantMessages');
-    const formAssistantInput = document.getElementById('formAssistantInput');
-    const sendFormAssistantBtn = document.getElementById('sendFormAssistantBtn');
-    const formPlusBtn = document.getElementById('formPlusBtn');
-    const formPlusMenu = document.getElementById('formPlusMenu');
-    const fillingForHeaderBtn = document.getElementById('fillingForHeaderBtn');
-    const fillingForDropdownMenu = document.getElementById('fillingForDropdownMenu');
-    const docSignatureOverlay = document.getElementById('docSignatureOverlay');
-    const docSignatureText = document.getElementById('docSignatureText');
-    const sigOpacitySlider = document.getElementById('sigOpacitySlider');
-    let sigRotationDeg = 0;
-    const aiChatEmptyState = document.getElementById('aiChatEmptyState');
-    const aiChatMessages = document.getElementById('aiChatMessages');
-    const aiChatInput = document.getElementById('aiChatInput');
-    const sendAiChatBtn = document.getElementById('sendAiChatBtn');
-    const summarizeDocBtn = document.getElementById('summarizeDocBtn');
-    const newAiChatBtn = document.getElementById('newAiChatBtn');
-
-    const charBoxesAll = Array.from(documentSheet.querySelectorAll('input.doc-char-box'));
-    const dobCharBoxSet = new Set(charBoxesAll.slice(0, 8));
-    const ssnCharBoxSet = new Set(charBoxesAll.slice(8, 17));
-    const moveInCharBoxSet = new Set(charBoxesAll.slice(17, 25));
-
-    const textFieldIndexMap = {
-      fullName: 4,
-      phone: 5,
-      email: 6,
-      address: 7,
-      city: 8,
-      state: 9,
-      zip: 10,
-      prevAddress1: 11,
-      prevFrom1: 12,
-      prevTo1: 13,
-      prevRent1: 14,
-      prevLandlord1: 15,
-      employer: 26,
-      position: 27,
-      income: 28,
-      supervisorPhone: 29,
-      occupants: 30,
-      petDetails: 31,
-      authName: 32,
-      signature: 33,
-      signDate: 34,
-      coSignature: 35,
-      coSignDate: 36
-    };
-
-    const trustedUserEditTracker = new Map();
-    const unresolvedIdHintsMap = new Map();
-    const clearedFieldRestoreMap = new Map();
-    const postCompletionEditsMap = new Map();
-    let deferredRecheckQueue = [];
-    let isApplyingCardAction = false;
-
-    const driverLicenseCanonicalValues = {
-      fullName: 'Alex Michael Mercer',
-      dob: '04181992',
-      address: '742 NW Everett Street, Unit 4B',
-      zip: '97210'
-    };
-
-    function formatDobDigits(digits) {
-      const clean = String(digits || '').replace(/\D/g, '');
-      if (clean.length !== 8) return clean;
-      return `${clean.slice(0, 2)}-${clean.slice(2, 4)}-${clean.slice(4)}`;
-    }
-
-    function getSemanticKeyForInput(inp) {
-      if (!inp) return null;
-      if (dobCharBoxSet.has(inp)) return 'dob';
-      if (ssnCharBoxSet.has(inp)) return 'ssn';
-      if (moveInCharBoxSet.has(inp)) return 'moveInDate';
-      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)'));
-      const idx = textInputs.indexOf(inp);
-      if (idx === -1) return null;
-      for (const [key, mappedIdx] of Object.entries(textFieldIndexMap)) {
-        if (mappedIdx === idx) return key;
-      }
-      return null;
-    }
-
-    function getFieldGroupKey(inp) {
-      const semKey = getSemanticKeyForInput(inp);
-      if (semKey) return `sem:${semKey}`;
-      return `el:${allDocInputs.indexOf(inp)}`;
-    }
-
-    function readFieldGroupValue(targets, semKey) {
-      if (semKey === 'ssn') return rawSsnDigits;
-      return targets.map(t => t.value.trim()).join('');
-    }
-
-    function markTargetsSystemWritten(targets) {
-      if (!targets) return;
-      targets.forEach(t => {
-        t.dataset.writeSource = 'system';
-        const gKey = getFieldGroupKey(t);
-        trustedUserEditTracker.delete(gKey);
-      });
-    }
-
-    function isFieldRequiredForApplicant(targets, semKey) {
-      if (!targets || targets.length === 0) return false;
-      if (targets.some(t => t.dataset.naOptional === 'true')) return false;
-      if (semKey === 'signature' || semKey === 'signDate' || semKey === 'coSignature' || semKey === 'coSignDate') {
-        return false;
-      }
-      return true;
-    }
-
-    function handleManualInputEdit(inp) {
-      const semKey = getSemanticKeyForInput(inp);
-      const targets = semKey ? getInputsForSemanticKey(semKey) : [inp];
-      targets.forEach(t => {
-        t.dataset.afSource = 'Edited by you';
-      });
-
-      const currentVal = readFieldGroupValue(targets, semKey);
-      if (semKey && currentVal && pendingQuestionsQueue.some(q => q.key === semKey)) {
-        const qIdx = pendingQuestionsQueue.findIndex(q => q.key === semKey);
-        if (qIdx !== -1) {
-          const [resolvedQ] = pendingQuestionsQueue.splice(qIdx, 1);
-          const formatted = semKey === 'moveInDate' ? formatDobDigits(currentVal) : currentVal;
-          resolvedQuestionsHistory.push({
-            ...resolvedQ,
-            answerDisplay: formatted,
-            shortLabel: formatted
-          });
-          if (activeWorkflowStep === 'questions') {
-            renderQuestionsStepWorkspace();
-          } else {
-            updateThinStepProgressLine();
-          }
-        }
-      }
-    }
-
-    function evaluateTrackedUserEdit(tracked) {
-      const { semKey, targets, preEditVal, prevSource } = tracked;
-      const currentVal = readFieldGroupValue(targets, semKey);
-      if (currentVal === preEditVal) return;
-
-      // Segmented fields (DOB, SSN, move-in date): ignore incomplete box counts unless completely cleared
-      if (semKey === 'dob' || semKey === 'moveInDate') {
-        if (currentVal.length > 0 && currentVal.length < 8) return;
-      }
-      if (semKey === 'ssn') {
-        if (currentVal.length > 0 && currentVal.length < 9) return;
-      }
-
-      const label = (semKey && semanticFieldLabels[semKey]) || 'Required field';
-      const idCriticalKeys = ['fullName', 'dob', 'address', 'zip'];
-      const isIdCritical = Boolean(semKey && idCriticalKeys.includes(semKey));
-      const isClearedRequired = currentVal === '' && isFieldRequiredForApplicant(targets, semKey);
-
-      // Post-signing edit tracking (Step 4 completed)
-      if (stepCompletionSummary.sign) {
-        const snapshotVal = targets[0]?.dataset.signedSnapshotVal ?? preEditVal;
-        const editId = tracked.groupKey;
-        if (currentVal === snapshotVal) {
-          postCompletionEditsMap.delete(editId);
-        } else {
-          let idDiff = null;
-          if (isIdCritical && currentVal !== '') {
-            const licVal = driverLicenseCanonicalValues[semKey];
-            if (normalizeForSemanticComparison(semKey, currentVal) !== normalizeForSemanticComparison(semKey, licVal)) {
-              idDiff = {
-                rawLic: licVal,
-                displayLic: semKey === 'dob' ? formatDobDigits(licVal) : licVal
-              };
-            }
-          }
-          postCompletionEditsMap.set(editId, {
-            id: editId,
-            key: semKey,
-            label,
-            targetEl: targets[0],
-            oldVal: snapshotVal || '(empty)',
-            rawOldVal: snapshotVal,
-            newVal: currentVal || '(empty)',
-            prevSource,
-            isEmpty: isClearedRequired,
-            idDiff
-          });
-        }
-        renderDownloadOrPostEditCard();
-        return;
-      }
-
-      if (!isPrefillExecuted) return;
-
-      // Trigger 1: Required field cleared by user
-      if (isClearedRequired) {
-        const prevDisplay = semKey === 'dob' || semKey === 'moveInDate' ? formatDobDigits(preEditVal) : preEditVal;
-        if (semKey) {
-          clearedFieldRestoreMap.set(semKey, { prevVal: preEditVal, prevSource, targetEl: targets[0] });
-        }
-        enqueueNewDataRecheck({
-          sourceLabel: 'Edited by you',
-          displaySource: 'Edited by you',
-          dataObj: {},
-          manualClearedField: {
-            key: semKey,
-            label,
-            targets,
-            prevVal: preEditVal,
-            prevDisplayVal: prevDisplay,
-            prevSource
-          }
-        });
-        return;
-      }
-
-      // Trigger 2: ID-critical field differs from Driver's License
-      if (isIdCritical && currentVal !== '') {
-        const licVal = driverLicenseCanonicalValues[semKey];
-        if (normalizeForSemanticComparison(semKey, currentVal) !== normalizeForSemanticComparison(semKey, licVal)) {
-          const displayUserVal = semKey === 'dob' ? formatDobDigits(currentVal) : currentVal;
-          const displayLicVal = semKey === 'dob' ? formatDobDigits(licVal) : licVal;
-          unresolvedIdHintsMap.set(semKey, {
-            label,
-            userVal: displayUserVal,
-            licenseDisplay: displayLicVal,
-            targetEl: targets[0]
-          });
-          enqueueNewDataRecheck({
-            sourceLabel: 'Edited by you',
-            displaySource: 'Edited by you',
-            dataObj: { [semKey]: currentVal },
-            isUserTyped: true,
-            manualEditSummary: {
-              label,
-              displayVal: displayUserVal
-            }
-          });
-        } else {
-          unresolvedIdHintsMap.delete(semKey);
-        }
-      }
-    }
-
-    function flushDeferredManualRechecks() {
-      if (isApplyingCardAction || isRecheckRunning || deferredRecheckQueue.length === 0) return;
-      const nextTracked = deferredRecheckQueue.shift();
-      evaluateTrackedUserEdit(nextTracked);
-    }
-
-    function syncSsnDisplayMask(isFocused) {
-      const ssnList = Array.from(ssnCharBoxSet);
-      for (let i = 0; i < ssnList.length; i++) {
-        const d = rawSsnDigits[i] || '';
-        ssnList[i].dataset.writeSource = 'system';
-        if (!d) {
-          ssnList[i].value = '';
-        } else if (isFocused || i >= 5) {
-          ssnList[i].value = d;
-        } else {
-          ssnList[i].value = '•';
-        }
-      }
-    }
-
-    function flashFieldUpdated(targets, sourceLabel) {
-      if (!targets || targets.length === 0) return;
-      targets.forEach(t => {
-        t.classList.remove('af-field-flash-update');
-        void t.offsetWidth;
-        t.classList.add('af-field-flash-update');
-      });
-      if (afFieldSourceToastTag && afFieldSourceTagText && sourceLabel) {
-        const rect = targets[0].getBoundingClientRect();
-        afFieldSourceTagText.textContent = sourceLabel;
-        afFieldSourceToastTag.style.left = `${rect.left + rect.width / 2}px`;
-        afFieldSourceToastTag.style.top = `${Math.max(12, rect.top - 6)}px`;
-        afFieldSourceToastTag.style.display = 'inline-flex';
-        afFieldSourceToastTag.style.opacity = '1';
-        clearTimeout(sourceTagTimer);
-        sourceTagTimer = setTimeout(() => {
-          afFieldSourceToastTag.style.opacity = '0';
-          setTimeout(() => {
-            afFieldSourceToastTag.style.display = 'none';
-          }, 260);
-        }, 1600);
-      }
-    }
-
-    function showInlineFieldHint(targetEl, innerHtml, bindFn) {
-      if (!afInlineFieldHint || !targetEl) return;
-      const rect = targetEl.getBoundingClientRect();
-      afInlineFieldHint.innerHTML = innerHtml;
-      afInlineFieldHint.style.left = `${Math.max(160, Math.min(window.innerWidth - 160, rect.left + rect.width / 2))}px`;
-      afInlineFieldHint.style.top = `${Math.max(58, rect.top - 8)}px`;
-      afInlineFieldHint.style.display = 'inline-flex';
-      if (typeof bindFn === 'function') bindFn(afInlineFieldHint);
-    }
-
-    function hideInlineFieldHint() {
-      if (afInlineFieldHint) {
-        afInlineFieldHint.style.display = 'none';
-        afInlineFieldHint.innerHTML = '';
-      }
-    }
-
-    function evaluateResidenceHistoryRules() {
-      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)'));
-      const row1From = (textInputs[12]?.value || '').trim();
-      const row1To = (textInputs[13]?.value || '').trim();
-      const row1Addr = (textInputs[11]?.value || '').trim();
-      const currAddr = (textInputs[7]?.value || '').trim();
-      let coversThreeYears = false;
-      if (row1From && row1To) {
-        const [m1, y1] = row1From.split('/').map(Number);
-        const [m2, y2] = row1To.split('/').map(Number);
-        if (y1 && y2) {
-          const months = (y2 - y1) * 12 + ((m2 || 1) - (m1 || 1));
-          if (months >= 36) coversThreeYears = true;
-        }
-      }
-      const optionalIndices = [16, 17, 18, 19, 20, 21, 22, 23, 24, 25];
-      optionalIndices.forEach(idx => {
-        if (textInputs[idx]) {
-          if (coversThreeYears) {
-            textInputs[idx].dataset.naOptional = 'true';
-            textInputs[idx].classList.add('af-field-optional');
-          } else {
-            delete textInputs[idx].dataset.naOptional;
-            textInputs[idx].classList.remove('af-field-optional');
-          }
-        }
-      });
-
-      const occVal = parseInt((textInputs[30]?.value || '').trim(), 10);
-      const coAppIndices = [35, 36];
-      coAppIndices.forEach(idx => {
-        if (textInputs[idx]) {
-          if (occVal === 1) {
-            textInputs[idx].dataset.naOptional = 'true';
-            textInputs[idx].classList.add('af-field-optional');
-          } else {
-            delete textInputs[idx].dataset.naOptional;
-            textInputs[idx].classList.remove('af-field-optional');
-          }
-        }
-      });
-
-      const petsNoChecked = allDocCheckboxes[6]?.getAttribute('data-checked') === 'true';
-      if (textInputs[31]) {
-        if (petsNoChecked) {
-          textInputs[31].dataset.naOptional = 'true';
-          textInputs[31].classList.add('af-field-optional');
-        } else {
-          delete textInputs[31].dataset.naOptional;
-          textInputs[31].classList.remove('af-field-optional');
-        }
-      }
-
-      const hasAddressDateConflict = Boolean(row1Addr && currAddr && row1To.includes('2026'));
-      return { coversThreeYears, yearsFormatted: '3.5', hasAddressDateConflict };
-    }
-
-    function getCanonicalFieldCounts() {
-      const resStatus = evaluateResidenceHistoryRules();
-      const activeDocInputs = allDocInputs.filter(inp => inp.dataset.naOptional !== 'true');
-      const sigInputs = getInputsForSemanticKey('signature');
-      const hasDrawnSignature = Boolean(docSignatureOverlay && !docSignatureOverlay.classList.contains('hidden'));
-
-      const total = activeDocInputs.length + allDocCheckboxes.length;
-      const filledInputsCount = activeDocInputs.filter(inp => {
-        if (sigInputs.includes(inp) && hasDrawnSignature) return true;
-        return inp.value.trim().length > 0;
-      }).length;
-      const filledCheckboxesCount = allDocCheckboxes.filter(cb => cb.getAttribute('data-checked') === 'true').length;
-      const filled = filledInputsCount + filledCheckboxesCount;
-      return { filled, total, resStatus };
-    }
-
-    function updateFieldCounter() {
-      const { filled, total, resStatus } = getCanonicalFieldCounts();
-      const hasDrawnSignature = Boolean(docSignatureOverlay && !docSignatureOverlay.classList.contains('hidden'));
-      const sigInputs = getInputsForSemanticKey('signature');
-
-      allDocInputs.forEach(inp => {
-        const isSigFilled = sigInputs.includes(inp) && hasDrawnSignature;
-        const isFilled = isSigFilled || inp.value.trim().length > 0;
-        const isOptional = inp.dataset.naOptional === 'true';
-        inp.classList.toggle('af-field-filled', isFilled && !isOptional);
-        inp.classList.toggle('af-field-empty', !isFilled && !isOptional);
-      });
-
-      allDocCheckboxes.forEach(cb => {
-        const isChecked = cb.getAttribute('data-checked') === 'true';
-        cb.classList.toggle('af-field-filled', isChecked);
-        cb.classList.toggle('af-field-empty', !isChecked);
-      });
-
-      if (autofillCounter) autofillCounter.textContent = `${filled}/${total}`;
-      if (sidebarAutofillCount) sidebarAutofillCount.textContent = `${filled}/${total}`;
-      if (pillFilledCount) pillFilledCount.textContent = String(filled);
-      if (pillTotalCount) pillTotalCount.textContent = String(total);
-
-      const summaryBlock = document.getElementById('postFillSummaryBlock');
-      if (summaryBlock && isPrefillExecuted) {
-        const qLeft = pendingQuestionsQueue.length;
-        const sigLeft = stepCompletionSummary.sign ? 0 : 1;
-        const leftParts = [];
-        if (qLeft > 0) leftParts.push(`${qLeft} ${qLeft === 1 ? 'question' : 'questions'}`);
-        if (sigLeft > 0) leftParts.push('your signature');
-        const leftSentence = leftParts.length > 0 ? ` Left: ${leftParts.join(' and ')}.` : ' All required fields complete.';
-        const excludedLineHtml = resStatus.coversThreeYears
-          ? `<div class="text-[11.5px] text-[#68707e] mt-0.5">Not needed: 10 extra residence rows, 2 co-applicant fields.</div>`
-          : `<div class="text-[11.5px] text-[#68707e] mt-0.5">Not needed: 2 co-applicant fields.</div>`;
-        summaryBlock.innerHTML = `Filled <strong>${filled} of ${total}</strong> fields.${leftSentence}${excludedLineHtml}`;
-      }
-
-      return resStatus;
-    }
-
-    function showFormatTooltip(inp) {
-      if (currentMode !== 'autofill' || !afFormatBadge || !afFormatText) return;
-      const semKey = getSemanticKeyForInput(inp);
-      const formatMap = {
-        dob: 'Date · MM-DD-YYYY',
-        ssn: 'SSN · 9 digits',
-        moveInDate: 'Date · MM-DD-YYYY',
-        phone: 'Phone · (XXX) XXX-XXXX',
-        supervisorPhone: 'Phone · (XXX) XXX-XXXX',
-        prevLandlord1: 'Phone · (XXX) XXX-XXXX',
-        email: 'Email address',
-        zip: 'ZIP · 5 digits',
-        income: 'Currency · USD',
-        prevRent1: 'Currency · USD'
-      };
-      afFormatText.textContent = formatMap[semKey] || 'Text';
-      const rect = inp.getBoundingClientRect();
-      afFormatBadge.style.left = `${rect.left + rect.width / 2}px`;
-      afFormatBadge.style.top = `${Math.max(12, rect.top - 6)}px`;
-      afFormatBadge.style.display = 'inline-flex';
-    }
-
-    function hideFormatTooltip() {
-      if (afFormatBadge) afFormatBadge.style.display = 'none';
-    }
-
-    function transitionToPostActionChips() {
-      hasUserInteractedWithForm = true;
-    }
-
-    function focusNextEmptyField() {
-      const nextEmpty = allDocInputs.find(
-        inp => inp.dataset.naOptional !== 'true' && inp.value.trim().length === 0
-      );
-      if (nextEmpty) {
-        nextEmpty.focus();
-        nextEmpty.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } else {
-        showToast('All fields are filled');
-      }
-    }
-
-    function hideOnboardingTooltip() {
-      if (!autofillOnboardingTooltip) return;
-      autofillOnboardingTooltip.classList.add('opacity-0', 'translate-y-1');
-      setTimeout(() => {
-        autofillOnboardingTooltip.classList.add('hidden');
-      }, 220);
-    }
-
-    function showOnboardingTooltip(totalCount) {
-      if (!autofillOnboardingTooltip || hasUserInteractedWithForm || currentMode === 'autofill') return;
-      if (onboardingTooltipTitle) {
-        onboardingTooltipTitle.textContent = '35 fields ready to auto-fill';
-      }
-      autofillOnboardingTooltip.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        autofillOnboardingTooltip.classList.remove('opacity-0', 'translate-y-1');
-      });
-    }
-
-    tryAutofillCtaBtn?.addEventListener('click', () => {
-      hideOnboardingTooltip();
-      document.querySelector('.mode-tab[data-mode="autofill"]')?.click();
-    });
-    skipAutofillCtaBtn?.addEventListener('click', hideOnboardingTooltip);
-    closeOnboardingTooltipX?.addEventListener('click', hideOnboardingTooltip);
-
-    function activateAutofillWorkspace() {
-      hideOnboardingTooltip();
-      documentSheet.classList.add('autofill-active');
-      updateFieldCounter();
-      if (fieldProgressPill) {
-        fieldProgressPill.classList.remove('hidden');
-        fieldProgressPill.classList.add('flex');
-      }
-      setSidebarAssistantMode(true);
-      toggleAiSidebar(true);
-    }
-
-    function runInitialDocumentScan({ openAutofillAfter = false } = {}) {
-      if (isScanningDocument) return;
-      isScanningDocument = true;
-      if (autofillScanningLoader) autofillScanningLoader.classList.remove('hidden');
-      if (autofillCounter) autofillCounter.classList.add('hidden');
-
-      if (openAutofillAfter) {
-        setSidebarAssistantMode(true);
-        toggleAiSidebar(true);
-        if (formAnalyzingState) {
-          formAnalyzingState.classList.remove('hidden');
-          formAnalyzingState.classList.add('flex');
-        }
-        if (formInitialDetectionMsg) formInitialDetectionMsg.classList.add('hidden');
-      }
-
-      if (aiScanOverlay) {
-        aiScanOverlay.classList.remove('hidden');
-        aiScanOverlay.classList.add('flex');
-        requestAnimationFrame(() => aiScanOverlay.classList.remove('opacity-0'));
-      }
-
-      activeScanTimer = setTimeout(() => {
-        isScanningDocument = false;
-        hasDetectedFieldsOnce = true;
-        if (autofillScanningLoader) autofillScanningLoader.classList.add('hidden');
-        const { total } = updateFieldCounter();
-        if (autofillCounter) autofillCounter.classList.remove('hidden');
-
-        if (aiScanOverlay) {
-          aiScanOverlay.classList.add('opacity-0');
-          setTimeout(() => {
-            aiScanOverlay.classList.add('hidden');
-            aiScanOverlay.classList.remove('flex');
-          }, 300);
-        }
-        if (formAnalyzingState) {
-          formAnalyzingState.classList.add('hidden');
-          formAnalyzingState.classList.remove('flex');
-        }
-        if (formInitialDetectionMsg && !isPrefillExecuted) {
-          formInitialDetectionMsg.classList.remove('hidden');
-        }
-
-        if (openAutofillAfter || currentMode === 'autofill') {
-          activateAutofillWorkspace();
-        } else {
-          showOnboardingTooltip(total);
-        }
-      }, openAutofillAfter ? 900 : 1200);
-    }
-
-    // Track pointerdown inside Auto-fill panel so card actions finish before any field blur re-check runs
-    if (aiChatSidebar) {
-      aiChatSidebar.addEventListener('pointerdown', () => {
-        isApplyingCardAction = true;
-        setTimeout(() => {
-          isApplyingCardAction = false;
-          flushDeferredManualRechecks();
-        }, 0);
-      }, true);
-    }
-
-    allDocInputs.forEach((inp, idx) => {
-      inp.addEventListener('focus', () => {
-        // Programmatic focus never starts tracking; capture pre-edit baseline only for potential trusted input
-        const gKey = getFieldGroupKey(inp);
-        if (!trustedUserEditTracker.has(gKey)) {
-          const semKey = getSemanticKeyForInput(inp);
-          const targets = semKey ? getInputsForSemanticKey(semKey) : [inp];
-          trustedUserEditTracker.set(gKey, {
-            groupKey: gKey,
-            semKey,
-            targets,
-            preEditVal: readFieldGroupValue(targets, semKey),
-            prevSource: targets[0]?.dataset.lastPopulatedSource || targets[0]?.dataset.afSource || 'previous value',
-            isDirty: false
-          });
-        }
-        showFormatTooltip(inp);
-        if (ssnCharBoxSet.has(inp)) syncSsnDisplayMask(true);
-      });
-
-      inp.addEventListener('blur', () => {
-        hideFormatTooltip();
-        const gKey = getFieldGroupKey(inp);
-        const tracked = trustedUserEditTracker.get(gKey);
-
-        setTimeout(() => {
-          const activeEl = document.activeElement;
-          // Segmented fields (DOB, SSN, move-in date): check only when focus leaves the whole group
-          if (tracked && tracked.targets.includes(activeEl)) {
-            return;
-          }
-
-          if (ssnCharBoxSet.has(inp) && !ssnCharBoxSet.has(activeEl)) {
-            syncSsnDisplayMask(false);
-          }
-
-          if (tracked) {
-            trustedUserEditTracker.delete(gKey);
-            if (tracked.isDirty) {
-              if (isApplyingCardAction || isRecheckRunning || (aiChatSidebar && aiChatSidebar.contains(activeEl))) {
-                deferredRecheckQueue.push(tracked);
-              } else {
-                evaluateTrackedUserEdit(tracked);
-              }
-            }
-          }
-        }, 25);
-      });
-
-      inp.addEventListener('input', (e) => {
-        // Rule 1: Only trusted user typing counts as a user edit; ignore programmatic writes
-        if (!e.isTrusted || inp.dataset.writeSource === 'system') {
-          delete inp.dataset.writeSource;
-          return;
-        }
-
-        const gKey = getFieldGroupKey(inp);
-        let tracked = trustedUserEditTracker.get(gKey);
-        if (!tracked) {
-          const semKey = getSemanticKeyForInput(inp);
-          const targets = semKey ? getInputsForSemanticKey(semKey) : [inp];
-          tracked = {
-            groupKey: gKey,
-            semKey,
-            targets,
-            preEditVal: targets[0]?.dataset.lastPopulatedVal || '',
-            prevSource: targets[0]?.dataset.lastPopulatedSource || targets[0]?.dataset.afSource || 'previous value',
-            isDirty: true
-          };
-          trustedUserEditTracker.set(gKey, tracked);
-        } else {
-          tracked.isDirty = true;
-        }
-
-        if (ssnCharBoxSet.has(inp)) {
-          const ssnList = Array.from(ssnCharBoxSet);
-          rawSsnDigits = ssnList.map(b => (b.value === '•' ? '' : b.value)).join('');
-        }
-        if (inp.value.trim().length > 0 && hasDetectedFieldsOnce) {
-          transitionToPostActionChips();
-        }
-        if (inp.classList.contains('doc-char-box') && inp.value.length === 1) {
-          const next = allDocInputs[idx + 1];
-          if (next && next.classList.contains('doc-char-box')) next.focus();
-        }
-        handleManualInputEdit(inp);
-        updateFieldCounter();
-      });
-    });
-
-    // Core UI elements & helpers for AI Chat, Mode Tabs, and Document Population
-    function setSidebarAssistantMode(isFormMode) {
-      if (!standardChatView || !formAssistantView) return;
-      if (isFormMode) {
-        standardChatView.classList.add('hidden');
-        standardChatView.classList.remove('flex');
-        formAssistantView.classList.remove('hidden');
-        formAssistantView.classList.add('flex');
-      } else {
-        formAssistantView.classList.add('hidden');
-        formAssistantView.classList.remove('flex');
-        standardChatView.classList.remove('hidden');
-        standardChatView.classList.add('flex');
-      }
-    }
-
-    function toggleAiSidebar(open) {
-      if (!aiChatSidebar) return;
-      const shouldOpen = typeof open === 'boolean' ? open : aiChatSidebar.classList.contains('hidden');
-      if (shouldOpen) {
-        aiChatSidebar.classList.remove('hidden');
-        aiChatSidebar.classList.add('flex');
-      } else {
-        aiChatSidebar.classList.add('hidden');
-        aiChatSidebar.classList.remove('flex');
-      }
-      fitDocumentToViewport();
-    }
-
-    function streamHtmlWords(targetEl, htmlString, onComplete) {
-      if (!targetEl) return;
-      targetEl.innerHTML = htmlString;
-      targetEl.classList.add('gemini-stream-reveal');
-      if (typeof onComplete === 'function') {
-        setTimeout(onComplete, 180);
-      }
-    }
-
-    function bindFeedbackButtons(container) {
-      const copyBtn = container.querySelector('.msg-copy-btn');
-      if (copyBtn) {
-        copyBtn.addEventListener('click', () => {
-          const text = container.querySelector('.ai-msg-body')?.textContent?.trim() || '';
-          const ta = document.createElement('textarea');
-          ta.value = text;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          showToast('Copied to clipboard');
-        });
-      }
-    }
-
-    function appendAssistantBubble(role, htmlContent, options = {}) {
-      if (!formAssistantMessages) return;
-      const bubble = document.createElement('div');
-      if (role === 'user') {
-        bubble.className = 'self-end bg-[#f2f3f5] text-[#18191c] px-3.5 py-2.5 rounded-[14px] max-w-[85%] leading-snug text-[13px] break-words';
-        bubble.textContent = htmlContent;
-      } else {
-        bubble.className = 'self-start flex flex-col items-start w-full min-w-0 text-[13px] text-[#18191c] leading-[1.55] gemini-stream-reveal';
-        bubble.innerHTML = htmlContent;
-      }
-      formAssistantMessages.appendChild(bubble);
-      if (options.scrollToTopOfBubble) {
-        bubble.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        formAssistantMessages.scrollTop = formAssistantMessages.scrollHeight;
-      }
-    }
-
-    const semanticFieldLabels = {
-      fullName: 'Full legal name',
-      dob: 'Date of birth',
-      ssn: 'Social Security No.',
-      phone: 'Phone',
-      email: 'Email',
-      address: 'Current street address',
-      city: 'City',
-      state: 'State',
-      zip: 'ZIP',
-      prevAddress1: 'Previous address (Row 1)',
-      prevFrom1: 'From (Row 1)',
-      prevTo1: 'To (Row 1)',
-      prevRent1: 'Monthly rent (Row 1)',
-      prevLandlord1: 'Landlord phone (Row 1)',
-      employer: 'Employer',
-      position: 'Position',
-      income: 'Gross monthly income',
-      supervisorPhone: 'Supervisor phone',
-      occupants: 'Number of occupants',
-      moveInDate: 'Desired move-in date',
-      authName: 'Authorization full name',
-      signature: 'Applicant signature',
-      signDate: 'Signature date'
-    };
-
-    const recentDonorCatalog = {
-      license: {
-        id: 'license',
-        fileName: 'Drivers_License_Alex_Mercer.pdf',
-        subtitle: 'State ID, DOB & Current Address',
-        sourceLabel: 'Driver’s License',
-        fieldCount: 14,
-        data: {
-          fullName: 'Alex Michael Mercer',
-          dob: '04181992',
-          address: '742 NW Everett Street, Unit 4B',
-          city: 'Portland',
-          state: 'OR',
-          zip: '97210',
-          authName: 'Alex Michael Mercer'
-        }
-      },
-      lease: {
-        id: 'lease',
-        fileName: 'Previous_Lease_Agreement.pdf',
-        subtitle: 'Most Recent Residence & Landlord',
-        sourceLabel: 'Previous Lease',
-        fieldCount: 5,
-        data: {
-          prevAddress1: '1180 SW 10th Ave, Apt 204',
-          prevFrom1: '05/2023',
-          prevTo1: '12/2026',
-          prevRent1: '2,150.00',
-          prevLandlord1: '(503) 555-0192'
-        }
-      },
-      employment: {
-        id: 'employment',
-        fileName: 'Employment_Verification_2026.pdf',
-        subtitle: 'Employer & Monthly Income',
-        sourceLabel: 'Employment Letter',
-        fieldCount: 4,
-        data: {
-          employer: 'Northstar Labs Inc.',
-          position: 'Senior Product Designer',
-          income: '8,900.00',
-          supervisorPhone: '(503) 555-0174',
-          employmentType: 'Full-time'
-        }
-      }
-    };
-
-    const vaultProfilesCatalog = {
-      personal: {
-        label: 'Vault Profile',
-        title: 'Alex Mercer · My Profile',
-        data: {
-          fullName: 'Alexander Michael Mercer',
-          dob: '04181992',
-          ssn: '542889104',
-          phone: '(503) 555-0183',
-          email: 'alex.mercer@northstar.io',
-          address: '742 NW Everett St, Apt 4B',
-          city: 'Portland',
-          state: 'OR',
-          zip: '97209',
-          employer: 'Northstar Labs Inc.',
-          position: 'Staff Product Designer',
-          income: '8,450.00',
-          supervisorPhone: '(503) 555-0174',
-          employmentType: 'Full-time',
-          occupants: '1',
-          moveInDate: '01012027',
-          pets: 'No',
-          evicted: 'No',
-          authName: 'Alexander Michael Mercer'
-        }
-      },
-      client: {
-        label: 'Vault Profile (Client)',
-        title: 'Elena Rostova · Client',
-        data: {
-          fullName: 'Elena Viktorovna Rostova',
-          dob: '09241990',
-          ssn: '541723890',
-          phone: '(503) 555-0161',
-          email: 'elena.rostova@studio.co',
-          address: '915 NW Flanders St, Unit 302',
-          city: 'Portland',
-          state: 'OR',
-          zip: '97209',
-          employer: 'Cascade Architecture Group',
-          position: 'Lead Architect',
-          income: '9,200.00',
-          employmentType: 'Full-time',
-          occupants: '2',
-          pets: 'No',
-          evicted: 'No',
-          authName: 'Elena Viktorovna Rostova'
-        }
-      },
-      company: {
-        label: 'Vault Profile (Company)',
-        title: 'Northstar Labs Inc.',
-        data: {
-          employer: 'Northstar Labs Inc.',
-          supervisorPhone: '(503) 555-0174',
-          employmentType: 'Full-time'
-        }
-      }
-    };
-
-    function normalizeForSemanticComparison(key, val) {
-      const str = String(val || '').trim().toLowerCase();
-      if (!str) return '';
-      if (key === 'address' || key === 'prevAddress1') {
-        return str
-          .replace(/[.,#]/g, ' ')
-          .replace(/\bstreet\b/g, 'st')
-          .replace(/\bavenue\b/g, 'ave')
-          .replace(/\bboulevard\b/g, 'blvd')
-          .replace(/\bapartment\b/g, 'apt')
-          .replace(/\bunit\b/g, 'apt')
-          .replace(/\bsuite\b/g, 'ste')
-          .replace(/\s+/g, ' ')
-          .trim();
-      }
-      if (key === 'income' || key === 'prevRent1') {
-        const num = parseFloat(str.replace(/[^0-9.]/g, ''));
-        return Number.isNaN(num) ? str : num.toFixed(2);
-      }
-      if (key === 'phone' || key === 'supervisorPhone' || key === 'prevLandlord1' || key === 'ssn' || key === 'dob' || key === 'moveInDate') {
-        return str.replace(/\D/g, '');
-      }
-      return str.replace(/\s+/g, ' ');
-    }
-
-    function getSourcePriorityForKey(key, sourceLabel) {
-      const src = String(sourceLabel || '').toLowerCase();
-      const isPersonalKey = ['fullName', 'dob', 'address', 'city', 'state', 'zip', 'authName'].includes(key);
-      const isEmploymentKey = ['employer', 'position', 'income', 'supervisorPhone'].includes(key);
-
-      if (isPersonalKey) {
-        if (src.includes('driver') || src.includes('license') || src.includes('id')) return 3;
-        if (src.includes('lease')) return 2;
-        return 1;
-      }
-      if (isEmploymentKey) {
-        if (src.includes('employment') || src.includes('employer')) return 3;
-        return 1;
-      }
-      return src.includes('vault') ? 1 : 2;
-    }
-
-    function getConflictRecommendationReason(key, recommendedSource) {
-      const isPersonalKey = ['fullName', 'dob', 'address', 'city', 'state', 'zip', 'authName'].includes(key);
-      const isEmploymentKey = ['employer', 'position', 'income', 'supervisorPhone'].includes(key);
-      if (isPersonalKey) {
-        return `Use ${recommendedSource} for personal details: the application must match your official government ID.`;
-      }
-      if (isEmploymentKey) {
-        return `Prefer ${recommendedSource}: reflects your most recent verified employer record and compensation.`;
-      }
-      return `Prefer ${recommendedSource} as the most complete source for this field.`;
-    }
-
-    function getInputsForSemanticKey(key) {
-      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)'));
-      const charBoxes = Array.from(documentSheet.querySelectorAll('input.doc-char-box'));
-      if (key === 'dob') return charBoxes.slice(0, 8);
-      if (key === 'ssn') return charBoxes.slice(8, 17);
-      if (key === 'moveInDate') return charBoxes.slice(17, 25);
-      const idx = textFieldIndexMap[key];
-      return idx !== undefined && textInputs[idx] ? [textInputs[idx]] : [];
-    }
-
-    function clearPreviewFieldHighlights() {
-      allDocInputs.forEach(inp => {
-        inp.classList.remove('af-field-preview-hover');
-        inp.classList.remove('af-field-active-pulse');
-      });
-      allDocCheckboxes.forEach(cb => {
-        cb.classList.remove('af-field-preview-hover');
-        cb.classList.remove('af-field-active-pulse');
-      });
-    }
-
-    function focusAndPulseDocumentTargets(targets, scrollIntoView = true) {
-      clearPreviewFieldHighlights();
-      if (!targets || targets.length === 0) return;
-      targets.forEach(t => t.classList.add('af-field-active-pulse'));
-      if (scrollIntoView && targets[0]) {
-        targets[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      }
-    }
-
-    function highlightPreviewFieldsForKeys(keys) {
-      allDocInputs.forEach(inp => inp.classList.remove('af-field-preview-hover'));
-      keys.forEach(k => {
-        getInputsForSemanticKey(k).forEach(inp => inp.classList.add('af-field-preview-hover'));
-      });
-    }
-
-    function syncSpecialHighlights() {
-      allDocInputs.forEach(inp => {
-        inp.classList.toggle('af-field-uncertain', showUncertainOverlay && inp.dataset.uncertain === 'true');
-      });
-    }
-
-    function populateDocumentFields(dataObj, sourceLabel = 'Auto-fill', options = {}) {
-      transitionToPostActionChips();
-      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)'));
-      const charBoxes = Array.from(documentSheet.querySelectorAll('input.doc-char-box'));
-      const shouldAnimate = Boolean(options.animate);
-
-      Object.entries(dataObj).forEach(([key, value]) => {
-        if (key === 'dob' || key === 'ssn' || key === 'moveInDate') {
-          const digits = String(value).replace(/\D/g, '');
-          const start = key === 'dob' ? 0 : key === 'ssn' ? 8 : 17;
-          const len = key === 'ssn' ? 9 : 8;
-          if (key === 'ssn') rawSsnDigits = digits;
-          const updatedBoxes = [];
-          for (let i = 0; i < len; i++) {
-            if (charBoxes[start + i]) {
-              const d = digits[i] || '';
-              charBoxes[start + i].value = (key === 'ssn' && d && i < 5) ? '•' : d;
-              charBoxes[start + i].dataset.aiFilled = 'true';
-              charBoxes[start + i].dataset.afSource = sourceLabel;
-              charBoxes[start + i].dataset.lastPopulatedVal = digits;
-              charBoxes[start + i].dataset.lastPopulatedSource = sourceLabel;
-              charBoxes[start + i].dataset.writeSource = 'system';
-              updatedBoxes.push(charBoxes[start + i]);
-            }
-          }
-          markTargetsSystemWritten(updatedBoxes);
-          if (shouldAnimate) flashFieldUpdated(updatedBoxes, sourceLabel);
-          return;
-        }
-
-        if (key === 'employmentType') {
-          const matchedCbs = [];
-          allDocCheckboxes.slice(0, 5).forEach(cb => {
-            const labelText = cb.parentElement?.textContent?.trim() || '';
-            const match = labelText.toLowerCase() === String(value).toLowerCase();
-            cb.setAttribute('data-checked', match ? 'true' : 'false');
-            cb.innerHTML = match
-              ? '<svg class="handwritten-check" viewBox="0 0 16 16" fill="none"><path d="M2.5 8.5L6.2 12L13.5 3.5" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-              : '';
-            if (match) matchedCbs.push(cb);
-          });
-          if (shouldAnimate && matchedCbs.length) flashFieldUpdated(matchedCbs, sourceLabel);
-          return;
-        }
-
-        if (key === 'pets' || key === 'evicted') {
-          const slice = key === 'pets' ? allDocCheckboxes.slice(5, 7) : allDocCheckboxes.slice(7, 9);
-          const matchedCbs = [];
-          slice.forEach(cb => {
-            const labelText = cb.parentElement?.textContent?.trim() || '';
-            const match = labelText.toLowerCase() === String(value).toLowerCase();
-            cb.setAttribute('data-checked', match ? 'true' : 'false');
-            cb.innerHTML = match
-              ? '<svg class="handwritten-check" viewBox="0 0 16 16" fill="none"><path d="M2.5 8.5L6.2 12L13.5 3.5" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-              : '';
-            if (match) matchedCbs.push(cb);
-          });
-          if (shouldAnimate && matchedCbs.length) flashFieldUpdated(matchedCbs, sourceLabel);
-          return;
-        }
-
-        const idx = textFieldIndexMap[key];
-        if (idx !== undefined && textInputs[idx]) {
-          textInputs[idx].value = value;
-          textInputs[idx].dataset.aiFilled = 'true';
-          textInputs[idx].dataset.afSource = sourceLabel;
-          textInputs[idx].dataset.lastPopulatedVal = value;
-          textInputs[idx].dataset.lastPopulatedSource = sourceLabel;
-          markTargetsSystemWritten([textInputs[idx]]);
-          if (shouldAnimate) flashFieldUpdated([textInputs[idx]], sourceLabel);
-        }
-      });
-
-      updateFieldCounter();
-    }
-
-    function applyDataWithConflictCheck(incomingSource, dataObj, successHtmlMessage) {
-      transitionToPostActionChips();
-      const nonConflictData = {};
-      const conflicts = [];
-
-      Object.entries(dataObj).forEach(([key, incomingVal]) => {
-        if (key === 'employmentType' || key === 'pets' || key === 'evicted') {
-          nonConflictData[key] = incomingVal;
-          return;
-        }
-
-        const targets = getInputsForSemanticKey(key);
-        const existingVal = targets.map(i => i.value.trim()).join('');
-        const existingSource = targets[0]?.dataset.afSource || 'Current in form';
-
-        if (!existingVal) {
-          nonConflictData[key] = incomingVal;
-          return;
-        }
-
-        const normExisting = normalizeForSemanticComparison(key, existingVal);
-        const normIncoming = normalizeForSemanticComparison(key, incomingVal);
-
-        if (normExisting === normIncoming) {
-          // Format-only difference: keep higher-priority source silently without bothering the user
-          const existingPrio = getSourcePriorityForKey(key, existingSource);
-          const incomingPrio = getSourcePriorityForKey(key, incomingSource);
-          if (incomingPrio > existingPrio) {
-            nonConflictData[key] = incomingVal;
-          }
-          return;
-        }
-
-        const existingPrio = getSourcePriorityForKey(key, existingSource);
-        const incomingPrio = getSourcePriorityForKey(key, incomingSource);
-        const recommendedChoice = incomingPrio > existingPrio ? 'incoming' : 'existing';
-        const recommendedSourceName = recommendedChoice === 'incoming' ? incomingSource : existingSource;
-
-        conflicts.push({
-          id: `${key}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          key,
-          label: semanticFieldLabels[key] || key,
-          existingVal,
-          existingSource,
-          incomingVal,
-          incomingSource,
-          recommendedChoice,
-          reason: getConflictRecommendationReason(key, recommendedSourceName)
-        });
-      });
-
-      populateDocumentFields(nonConflictData, incomingSource);
-      if (successHtmlMessage) {
-        appendAssistantBubble('ai', successHtmlMessage);
-      }
-
-      if (conflicts.length === 0) return;
-
-      const cardId = `conflict-accordion-${Date.now()}`;
-      let activeConflictId = conflicts[0].id;
-
-      appendAssistantBubble(
-        'ai',
-        `
-        <div id="${cardId}" class="flex flex-col gap-2.5">
-          <div class="conflict-summary-header text-[12.5px] text-[#363a43]">
-            Found <strong class="text-[#18191c]">${conflicts.length} ${conflicts.length === 1 ? 'mismatch' : 'mismatches'}</strong> with existing values — choose which to keep:
-          </div>
-          <div class="conflict-accordion-list flex flex-col gap-2"></div>
-        </div>
-        `,
-        { scrollToTopOfBubble: true }
-      );
-
-      const containerEl = document.getElementById(cardId);
-      if (!containerEl) return;
-      const listEl = containerEl.querySelector('.conflict-accordion-list');
-      const headerEl = containerEl.querySelector('.conflict-summary-header');
-
-      function focusConflictField(key) {
-        clearPreviewFieldHighlights();
-        const targets = getInputsForSemanticKey(key);
-        if (targets[0]) {
-          targets.forEach(t => t.classList.add('af-field-preview-hover'));
-          targets[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-        }
-      }
-
-      focusConflictField(conflicts[0].key);
-
-      function renderConflictAccordion() {
-        if (conflicts.length === 0) {
-          clearPreviewFieldHighlights();
-          headerEl.innerHTML = `<span class="text-[#059669] font-medium">✓ All mismatches resolved.</span>`;
-          listEl.innerHTML = '';
-          return;
-        }
-
-        if (!conflicts.some(c => c.id === activeConflictId)) {
-          activeConflictId = conflicts[0].id;
-        }
-
-        listEl.innerHTML = conflicts.map(item => {
-          const isExpanded = item.id === activeConflictId;
-
-          if (!isExpanded) {
-            return `
-              <div data-expand-id="${item.id}" class="collapsed-conflict-card rounded-[12px] border border-[#e2e5ec] bg-white hover:border-[#4f5bd5]/45 px-3 py-2.5 transition-all cursor-pointer shadow-2xs flex items-center justify-between gap-2">
-                <span class="text-[12.5px] font-semibold text-[#18191c] truncate">${item.label}</span>
-                <span class="px-2 py-0.5 rounded-[7px] bg-[#fef3c7] text-[#92400e] text-[10.5px] font-semibold shrink-0">Mismatch</span>
-              </div>
-            `;
-          }
-
-          const existingRecBadge = item.recommendedChoice === 'existing'
-            ? `<span class="px-1.5 py-0.5 rounded-[5px] bg-[#e0e4fa] text-[#4f5bd5] text-[9.5px] font-semibold shrink-0">Recommended</span>`
-            : '';
-          const incomingRecBadge = item.recommendedChoice === 'incoming'
-            ? `<span class="px-1.5 py-0.5 rounded-[5px] bg-[#e0e4fa] text-[#4f5bd5] text-[9.5px] font-semibold shrink-0">Recommended</span>`
-            : '';
-
-          return `
-            <div data-active-id="${item.id}" class="expanded-conflict-card rounded-[14px] border border-[#4f5bd5]/40 bg-white p-3 shadow-xs transition-all cursor-pointer">
-              <div class="flex items-center justify-between gap-2 mb-2.5">
-                <span class="text-[13px] font-semibold text-[#18191c] truncate">${item.label}</span>
-                <span class="px-2 py-0.5 rounded-[7px] bg-[#fef3c7] text-[#92400e] text-[10.5px] font-semibold shrink-0">Mismatch</span>
-              </div>
-
-              <div class="flex flex-col gap-1.5">
-                <button type="button" data-conflict-id="${item.id}" data-choice="existing" class="conflict-choice-btn group w-full text-left px-3 py-2 rounded-[10px] border border-[#e2e5ec] hover:border-[#4f5bd5] bg-[#f8f9fb] hover:bg-[#4f5bd5]/[0.04] transition-all cursor-pointer">
-                  <div class="flex items-center justify-between gap-1.5 mb-0.5">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="text-[9.5px] font-semibold uppercase tracking-[0.03em] text-[#68707e] whitespace-nowrap truncate">Current in form · ${item.existingSource}</span>
-                      ${existingRecBadge}
-                    </div>
-                    <span class="opacity-0 group-hover:opacity-100 text-[11px] font-semibold text-[#4f5bd5] whitespace-nowrap shrink-0 transition-opacity">Select</span>
-                  </div>
-                  <div class="text-[12.5px] font-medium text-[#18191c] truncate">${item.existingVal}</div>
-                </button>
-
-                <button type="button" data-conflict-id="${item.id}" data-choice="incoming" class="conflict-choice-btn group w-full text-left px-3 py-2 rounded-[10px] border border-[#e2e5ec] hover:border-[#4f5bd5] bg-[#f8f9fb] hover:bg-[#4f5bd5]/[0.04] transition-all cursor-pointer">
-                  <div class="flex items-center justify-between gap-1.5 mb-0.5">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="text-[9.5px] font-semibold uppercase tracking-[0.03em] text-[#68707e] whitespace-nowrap truncate">From ${item.incomingSource}</span>
-                      ${incomingRecBadge}
-                    </div>
-                    <span class="opacity-0 group-hover:opacity-100 text-[11px] font-semibold text-[#4f5bd5] whitespace-nowrap shrink-0 transition-opacity">Select</span>
-                  </div>
-                  <div class="text-[12.5px] font-medium text-[#18191c] truncate">${item.incomingVal}</div>
-                </button>
-              </div>
-
-              <div class="mt-2.5 pt-2 border-t border-[#edeff3] text-[11px] leading-[1.4] text-[#68707e]">
-                ${item.reason}
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        listEl.querySelectorAll('.expanded-conflict-card').forEach(el => {
-          const item = conflicts.find(c => c.id === el.dataset.activeId);
-          if (!item) return;
-          el.addEventListener('mouseenter', () => highlightPreviewFieldsForKeys([item.key]));
-          el.addEventListener('mouseleave', clearPreviewFieldHighlights);
-          el.addEventListener('click', (e) => {
-            if (e.target.closest('.conflict-choice-btn')) return;
-            focusConflictField(item.key);
-          });
-        });
-
-        listEl.querySelectorAll('.collapsed-conflict-card').forEach(el => {
-          const targetId = el.dataset.expandId;
-          const item = conflicts.find(c => c.id === targetId);
-          if (!item) return;
-          el.addEventListener('mouseenter', () => highlightPreviewFieldsForKeys([item.key]));
-          el.addEventListener('mouseleave', clearPreviewFieldHighlights);
-          el.addEventListener('click', () => {
-            activeConflictId = targetId;
-            renderConflictAccordion();
-            focusConflictField(item.key);
-          });
-        });
-
-        listEl.querySelectorAll('.conflict-choice-btn').forEach(btn => {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            clearPreviewFieldHighlights();
-            const targetId = btn.dataset.conflictId;
-            const choice = btn.dataset.choice;
-            const pos = conflicts.findIndex(c => c.id === targetId);
-            if (pos === -1) return;
-
-            const resolved = conflicts[pos];
-            if (choice === 'incoming') {
-              populateDocumentFields({ [resolved.key]: resolved.incomingVal }, resolved.incomingSource);
-            }
-            showToast(`${resolved.label} updated`);
-            conflicts.splice(pos, 1);
-
-            if (conflicts.length > 0) {
-              const nextItem = conflicts[Math.min(pos, conflicts.length - 1)];
-              activeConflictId = nextItem.id;
-              focusConflictField(nextItem.key);
-            }
-            renderConflictAccordion();
-          });
-        });
-      }
-
-      renderConflictAccordion();
-    }
-
-    // Mode Tabs (Edit / Auto-fill / Sign)
-    document.querySelectorAll('.mode-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        const mode = tab.dataset.mode;
-        currentMode = mode;
-
-        document.querySelectorAll('.mode-tab').forEach(t => {
-          const isSelected = t.dataset.mode === mode;
-          t.classList.toggle('bg-[#ebedf2]', isSelected);
-          t.classList.toggle('text-[#18191c]', isSelected);
-          t.classList.toggle('text-[#4a4f5a]', !isSelected);
-          t.classList.toggle('hover:bg-[#f1f3f5]', !isSelected);
-        });
-
-        if (mode === 'autofill') {
-          if (floatingToolbar) floatingToolbar.classList.add('hidden');
-          if (signFloatingToolbar) {
-            signFloatingToolbar.classList.add('hidden');
-            signFloatingToolbar.classList.remove('flex');
-          }
-          if (!hasDetectedFieldsOnce) {
-            runInitialDocumentScan({ openAutofillAfter: true });
-          } else {
-            activateAutofillWorkspace();
-          }
-        } else if (mode === 'sign') {
-          if (floatingToolbar) floatingToolbar.classList.add('hidden');
-          if (signFloatingToolbar) {
-            signFloatingToolbar.classList.remove('hidden');
-            signFloatingToolbar.classList.add('flex');
-          }
-          documentSheet.classList.remove('autofill-active');
-          hideFormatTooltip();
-          if (fieldProgressPill) {
-            fieldProgressPill.classList.add('hidden');
-            fieldProgressPill.classList.remove('flex');
-          }
-          const sigInputs = getInputsForSemanticKey('signature');
-          if (sigInputs[0]) {
-            sigInputs[0].focus();
-            sigInputs[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          showToast('Sign mode active');
-        } else {
-          if (floatingToolbar) floatingToolbar.classList.remove('hidden');
-          if (signFloatingToolbar) {
-            signFloatingToolbar.classList.add('hidden');
-            signFloatingToolbar.classList.remove('flex');
-          }
-          documentSheet.classList.remove('autofill-active');
-          hideFormatTooltip();
-          if (fieldProgressPill) {
-            fieldProgressPill.classList.add('hidden');
-            fieldProgressPill.classList.remove('flex');
-          }
-        }
-      });
-    });
-
-    // Sign Toolbar Actions (Select / Sign / Invite to sign)
-    if (signFloatingToolbar) {
-      signFloatingToolbar.querySelectorAll('.sign-tool-item').forEach(btn => {
-        btn.addEventListener('click', () => {
-          signFloatingToolbar.querySelectorAll('.sign-tool-item').forEach(item => {
-            item.classList.toggle('active', item === btn);
-          });
-
-          const tool = btn.dataset.signTool;
-          if (tool === 'sign') {
-            placeInteractiveSignatureAndDate();
-          } else if (tool === 'invite') {
-            showToast('Invite to sign dialog ready');
-          }
-        });
-      });
-    }
-
-    // AI Sidebar & Popover Controls
-    if (aiOrbBtn) {
-      aiOrbBtn.addEventListener('click', () => toggleAiSidebar());
-    }
-    if (closeAiSidebarBtn) {
-      closeAiSidebarBtn.addEventListener('click', () => toggleAiSidebar(false));
-    }
-    if (closeFormAssistantBtn) {
-      closeFormAssistantBtn.addEventListener('click', () => toggleAiSidebar(false));
-    }
-
-    const sidebarAutofillBtn = document.getElementById('sidebarAutofillBtn');
-    if (sidebarAutofillBtn) {
-      sidebarAutofillBtn.addEventListener('click', () => {
-        const autofillTab = document.querySelector('.mode-tab[data-mode="autofill"]');
-        if (autofillTab) autofillTab.click();
-      });
-    }
-
-    if (fillingForHeaderBtn && fillingForDropdownMenu) {
-      fillingForHeaderBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fillingForDropdownMenu.classList.toggle('hidden');
-        fillingForDropdownMenu.classList.toggle('flex');
-      });
-    }
-
-    const switchToMainChatBtn = document.getElementById('switchToMainChatBtn');
-    if (switchToMainChatBtn) {
-      switchToMainChatBtn.addEventListener('click', () => {
-        fillingForDropdownMenu.classList.add('hidden');
-        fillingForDropdownMenu.classList.remove('flex');
-        setSidebarAssistantMode(false);
-      });
-    }
-
-    if (formPlusBtn && formPlusMenu) {
-      formPlusBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        formPlusMenu.classList.toggle('hidden');
-        formPlusMenu.classList.toggle('flex');
-      });
-    }
-
-    document.addEventListener('click', (e) => {
-      if (formPlusMenu && !formPlusMenu.contains(e.target) && e.target !== formPlusBtn) {
-        formPlusMenu.classList.add('hidden');
-        formPlusMenu.classList.remove('flex');
-      }
-      if (fillingForDropdownMenu && !fillingForDropdownMenu.contains(e.target) && e.target !== fillingForHeaderBtn) {
-        fillingForDropdownMenu.classList.add('hidden');
-        fillingForDropdownMenu.classList.remove('flex');
-      }
-      const thinWrapper = document.getElementById('thinStepProgressWrapper');
-      const expandedPop = document.getElementById('expandedStepsPopover');
-      const thinChev = document.getElementById('thinStepChevron');
-      if (expandedPop && thinWrapper && !thinWrapper.contains(e.target)) {
-        expandedPop.classList.add('hidden');
-        expandedPop.classList.remove('flex');
-        if (thinChev) thinChev.classList.remove('rotate-180');
-      }
-    });
-
-    // Vault Profiles & Donor Documents in '+' Menu and Starter List
-    document.querySelectorAll('.vault-profile-item').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (formPlusMenu) {
-          formPlusMenu.classList.add('hidden');
-          formPlusMenu.classList.remove('flex');
-        }
-        const profileKey = btn.dataset.profile;
-        const profile = vaultProfilesCatalog[profileKey];
-        if (!profile) return;
-
-        appendAssistantBubble('user', `Fill from profile: ${profile.title}`);
-        applyDataWithConflictCheck(
-          profile.label,
-          profile.data,
-          `Applied details from <strong>${profile.title}</strong>.`
-        );
-      });
-    });
-
-    const starterFillProfileBtn = document.getElementById('starterFillProfileBtn');
-    if (starterFillProfileBtn) {
-      starterFillProfileBtn.addEventListener('click', () => {
-        document.querySelector('.vault-profile-item[data-profile="personal"]')?.click();
-      });
-    }
-
-    document.querySelectorAll('.donor-doc-item').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (formPlusMenu) {
-          formPlusMenu.classList.add('hidden');
-          formPlusMenu.classList.remove('flex');
-        }
-        const type = btn.dataset.donor;
-        const doc = recentDonorCatalog[type];
-        if (!doc) return;
-
-        if (isPrefillExecuted) {
-          enqueueNewDataRecheck({
-            sourceLabel: doc.sourceLabel,
-            displaySource: doc.fileName,
-            dataObj: doc.data,
-            userBubbleText: `Attach ${doc.fileName}`
-          });
-          return;
-        }
-
-        appendAssistantBubble('user', `Extract from ${doc.fileName}`);
-        applyDataWithConflictCheck(
-          doc.sourceLabel,
-          doc.data,
-          `Extracted <strong>${doc.fieldCount} fields</strong> from <strong>${doc.fileName}</strong>.`
-        );
-
-        const resCheck = evaluateResidenceHistoryRules();
-        if (type === 'lease' && resCheck.coversThreeYears && !hasAnnouncedResidenceCoverage) {
-          hasAnnouncedResidenceCoverage = true;
-          const dateMismatchNote = resCheck.hasAddressDateConflict
-            ? ` Also, Row 1 lists <strong>1180 SW 10th Ave</strong> through <strong>12/2026</strong>, which overlaps with your current address on <strong>742 NW Everett St</strong> — confirm when you moved in.`
-            : '';
-          appendAssistantBubble(
-            'ai',
-            `✓ Residence history in Row 1 covers <strong>${resCheck.yearsFormatted} years</strong> (05/2023–12/2026) — rows 2–3 aren’t needed, so <strong>10 optional fields were removed</strong> from your remaining count.${dateMismatchNote}`
-          );
-        }
-      });
-    });
-
-    const formHiddenFileInput = document.getElementById('formHiddenFileInput');
-    document.getElementById('uploadDonorFileBtn')?.addEventListener('click', () => {
-      formPlusMenu?.classList.add('hidden');
-      formPlusMenu?.classList.remove('flex');
-      formHiddenFileInput?.click();
-    });
-    document.getElementById('uploadDonorImageBtn')?.addEventListener('click', () => {
-      formPlusMenu?.classList.add('hidden');
-      formPlusMenu?.classList.remove('flex');
-      formHiddenFileInput?.click();
-    });
-    formHiddenFileInput?.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const lower = file.name.toLowerCase();
-      let matchedDoc = recentDonorCatalog.license;
-      if (lower.includes('lease')) matchedDoc = recentDonorCatalog.lease;
-      else if (lower.includes('employ') || lower.includes('income') || lower.includes('pay')) matchedDoc = recentDonorCatalog.employment;
-
-      if (isPrefillExecuted) {
-        enqueueNewDataRecheck({
-          sourceLabel: matchedDoc.sourceLabel,
-          displaySource: file.name,
-          dataObj: matchedDoc.data,
-          userBubbleText: `Upload ${file.name}`
-        });
-      } else {
-        appendAssistantBubble('user', `Upload ${file.name}`);
-        applyDataWithConflictCheck(
-          matchedDoc.sourceLabel,
-          matchedDoc.data,
-          `Extracted <strong>${matchedDoc.fieldCount} fields</strong> from <strong>${file.name}</strong>.`
-        );
-      }
-      formHiddenFileInput.value = '';
-    });
-
-    // Bottom Progress Pill Navigation & Dynamic States
-    if (nextEmptyFieldBtn) {
-      nextEmptyFieldBtn.addEventListener('click', focusNextEmptyField);
-    }
-
-    // Zoom & Checkbox Controls
-    document.getElementById('zoomInBtn')?.addEventListener('click', () => {
-      isAutoFit = false;
-      currentScale = Math.min(currentScale + 0.1, 1.6);
-      applyScale();
-    });
-    document.getElementById('zoomOutBtn')?.addEventListener('click', () => {
-      isAutoFit = false;
-      currentScale = Math.max(currentScale - 0.1, 0.5);
-      applyScale();
-    });
-    document.getElementById('zoomResetBtn')?.addEventListener('click', () => {
-      isAutoFit = !isAutoFit;
-      if (!isAutoFit) currentScale = 1;
-      fitDocumentToViewport();
-    });
-
-    allDocCheckboxes.forEach(cb => {
-      cb.addEventListener('click', () => {
-        const next = cb.getAttribute('data-checked') !== 'true';
-        cb.setAttribute('data-checked', String(next));
-        cb.innerHTML = next
-          ? '<svg class="handwritten-check" viewBox="0 0 16 16" fill="none"><path d="M2.5 8.5L6.2 12L13.5 3.5" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-          : '';
-        if (hasDetectedFieldsOnce) transitionToPostActionChips();
-
-        // If user manually selects a checkbox group with a pending question, auto-resolve and skip it
-        const cbIndex = allDocCheckboxes.indexOf(cb);
-        let qKey = null;
-        if (cbIndex >= 0 && cbIndex <= 4 && next) qKey = 'employmentType';
-        else if (cbIndex >= 5 && cbIndex <= 6 && next) qKey = 'pets';
-        else if (cbIndex >= 7 && cbIndex <= 8 && next) qKey = 'evicted';
-
-        if (qKey && typeof pendingQuestionsQueue !== 'undefined' && Array.isArray(pendingQuestionsQueue)) {
-          const qIdx = pendingQuestionsQueue.findIndex(q => q.key === qKey);
-          if (qIdx !== -1) {
-            const [resolvedQ] = pendingQuestionsQueue.splice(qIdx, 1);
-            const labelVal = cb.parentElement?.textContent?.trim() || 'Selected';
-            if (typeof resolvedQuestionsHistory !== 'undefined') {
-              resolvedQuestionsHistory.push({
-                ...resolvedQ,
-                answerDisplay: labelVal,
-                shortLabel: qKey === 'pets' ? `Pets: ${labelVal}` : labelVal
-              });
-            }
-            if (activeWorkflowStep === 'questions') {
-              renderQuestionsStepWorkspace();
-            } else {
-              updateThinStepProgressLine();
-            }
-          }
-        }
-
-        updateFieldCounter();
-      });
-    });
-
-    // Kick off initial scan on page load (guaranteeing 0 filled fields at start)
-    allDocInputs.forEach(inp => {
-      inp.value = '';
-      delete inp.dataset.aiFilled;
-      delete inp.dataset.uncertain;
-      delete inp.dataset.afSource;
-      delete inp.dataset.naOptional;
-    });
-    allDocCheckboxes.forEach(cb => {
-      cb.setAttribute('data-checked', 'false');
-      cb.innerHTML = '';
-    });
-    rawSsnDigits = '';
-    if (docSignatureOverlay) docSignatureOverlay.classList.add('hidden');
-    updateFieldCounter();
-    runInitialDocumentScan({ openAutofillAfter: false });
-
-    // --- THIN EXPANDABLE PROGRESS LINE & STEP-BY-STEP CHAT STATE MACHINE ---
+    let manualEditDebounceTimer = null;
+    let pendingManualEditBatch = new Map();
     let selectedRecipientKey = 'personal';
     let isEditingSources = false;
     let isPrefillExecuted = false;
@@ -3546,895 +2043,684 @@
       sign: null
     };
 
-    const selectedRecipientLabel = document.getElementById('selectedRecipientLabel');
-    const thinStepProgressWrapper = document.getElementById('thinStepProgressWrapper');
-    const thinStepProgressBtn = document.getElementById('thinStepProgressBtn');
-    const thinStepProgressText = document.getElementById('thinStepProgressText');
-    const thinStepChevron = document.getElementById('thinStepChevron');
-    const expandedStepsPopover = document.getElementById('expandedStepsPopover');
-    const prefillSourcesList = document.getElementById('prefillSourcesList');
-    const confirmBatchPrefillBtn = document.getElementById('confirmBatchPrefillBtn');
-    const confirmBatchPrefillLabel = document.getElementById('confirmBatchPrefillLabel');
-    const toggleEditSourcesBtn = document.getElementById('toggleEditSourcesBtn');
+    const aiOrbBtn = document.getElementById('aiOrbBtn');
+    const aiChatSidebar = document.getElementById('aiChatSidebar');
+    const closeAiSidebarBtn = document.getElementById('closeAiSidebarBtn');
+    const closeFormAssistantBtn = document.getElementById('closeFormAssistantBtn');
+    const fillingForHeaderBtn = document.getElementById('fillingForHeaderBtn');
+    const fillingForDropdownMenu = document.getElementById('fillingForDropdownMenu');
+    const formPlusBtn = document.getElementById('formPlusBtn');
+    const formPlusMenu = document.getElementById('formPlusMenu');
+    const formAssistantMessages = document.getElementById('formAssistantMessages');
+    const formAssistantInput = document.getElementById('formAssistantInput');
+    const sendFormAssistantBtn = document.getElementById('sendFormAssistantBtn');
+    const docSignatureOverlay = document.getElementById('docSignatureOverlay');
+    const docSignatureText = document.getElementById('docSignatureText');
+    const sigOpacitySlider = document.getElementById('sigOpacitySlider');
+    const aiChatEmptyState = document.getElementById('aiChatEmptyState');
+    const aiChatMessages = document.getElementById('aiChatMessages');
+    const summarizeDocBtn = document.getElementById('summarizeDocBtn');
+    const newAiChatBtn = document.getElementById('newAiChatBtn');
+    const aiChatInput = document.getElementById('aiChatInput');
+    const sendAiChatBtn = document.getElementById('sendAiChatBtn');
 
-    function syncSourceSelectionState(sourceKey, isEnabled) {
-      // Sync Screen A card row
-      const cardRow = prefillSourcesList?.querySelector(`.prefill-source-row[data-source-key="${sourceKey}"]`);
-      if (cardRow) {
-        cardRow.dataset.enabled = String(isEnabled);
-        cardRow.classList.toggle('opacity-50', !isEnabled);
-        cardRow.classList.toggle('bg-white', !isEnabled);
-        cardRow.classList.toggle('bg-[#f8f9fb]', isEnabled);
-        const badge = cardRow.querySelector('.source-toggle-badge');
-        if (badge) {
-          badge.textContent = isEnabled ? 'On' : 'Off';
-          badge.classList.toggle('bg-[#4f5bd5]/10', isEnabled);
-          badge.classList.toggle('text-[#4f5bd5]', isEnabled);
-          badge.classList.toggle('bg-[#e2e5ec]', !isEnabled);
-          badge.classList.toggle('text-[#68707e]', !isEnabled);
+    let sigRotationDeg = 0;
+    let savedPetDetailsText = '';
+    const usedSourceContentHashes = new Set();
+    const userConfirmedFieldKeys = new Set();
+    const unresolvedIdHintsMap = new Map();
+    const clearedFieldRestoreMap = new Map();
+    const postCompletionEditsMap = new Map();
+    const trustedUserEditTracker = new Map();
+    let deferredRecheckQueue = [];
+
+    const checkboxGroups = {
+      employmentType: null,
+      pets: null,
+      evicted: null
+    };
+
+    const checkboxGroupsMeta = [
+      { key: 'employmentType', label: 'Employment type', startIdx: 0, endIdx: 5 },
+      { key: 'pets', label: 'Pets', startIdx: 5, endIdx: 7 },
+      { key: 'evicted', label: 'Eviction history', startIdx: 7, endIdx: 9 }
+    ];
+
+    const semanticFieldLabels = {
+      fullName: 'Full legal name',
+      dob: 'Date of birth',
+      ssn: 'Social Security No.',
+      phone: 'Phone',
+      email: 'Email',
+      address: 'Current street address',
+      city: 'City',
+      state: 'State',
+      zip: 'ZIP code',
+      prevAddress1: 'Previous address (Row 1)',
+      prevFrom1: 'Previous address From',
+      prevTo1: 'Previous address To',
+      prevRent1: 'Previous monthly rent',
+      prevLandlordPhone1: 'Previous landlord phone',
+      employer: 'Employer',
+      position: 'Position',
+      income: 'Gross monthly income',
+      supervisorPhone: 'Supervisor phone',
+      occupants: 'Number of occupants',
+      moveInDate: 'Desired move-in date',
+      petDetails: 'Pet type and weight',
+      authName: 'Applicant printed name',
+      signature: 'Applicant signature',
+      signDate: 'Signature date'
+    };
+
+    const vaultProfilesCatalog = {
+      personal: {
+        label: 'Vault_Profile',
+        data: {
+          fullName: 'Alex Michael Mercer',
+          dob: '04181992',
+          ssn: '482917304',
+          phone: '(503) 555-0192',
+          email: 'alex.mercer@gmail.com',
+          address: '742 NW Everett Street, Unit 4B',
+          city: 'Portland',
+          state: 'OR',
+          zip: '97209',
+          income: '8,450.00',
+          occupants: '1',
+          authName: 'Alex Michael Mercer'
+        }
+      },
+      client: {
+        label: 'Elena Rostova · Client',
+        data: {
+          fullName: 'Elena Viktorovna Rostova',
+          dob: '09241990',
+          ssn: '519382741',
+          phone: '(503) 555-0164',
+          email: 'elena.rostova@outlook.com',
+          address: '1205 NE Broadway, Apt 302',
+          city: 'Portland',
+          state: 'OR',
+          zip: '97232',
+          employer: 'Cascadia Design Studio',
+          position: 'Lead Product Designer',
+          income: '9,200.00',
+          occupants: '1',
+          authName: 'Elena Viktorovna Rostova'
+        }
+      },
+      company: {
+        label: 'Northstar Labs Inc.',
+        data: {
+          fullName: 'Northstar Labs Inc. (Alex Mercer)',
+          phone: '(503) 555-0188',
+          email: 'ops@northstarlabs.io',
+          address: '400 SW 6th Ave, Suite 900',
+          city: 'Portland',
+          state: 'OR',
+          zip: '97204',
+          employer: 'Northstar Labs Inc.',
+          position: 'Director of Operations',
+          income: '12,500.00',
+          occupants: '1',
+          authName: 'Alex Michael Mercer'
         }
       }
-      // Sync Dropdown checkbox
-      const cb = fillingForDropdownMenu?.querySelector(`input[data-source-checkbox="${sourceKey}"]`);
-      if (cb) cb.checked = isEnabled;
-      updateConfirmPrefillButtonLabel();
-    }
+    };
 
-    fillingForDropdownMenu?.querySelectorAll('input[data-source-checkbox]').forEach(cb => {
-      cb.addEventListener('change', () => {
-        syncSourceSelectionState(cb.dataset.sourceCheckbox, cb.checked);
-      });
-    });
-
-    document.getElementById('dropdownEditSourcesLink')?.addEventListener('click', () => {
-      fillingForDropdownMenu?.classList.add('hidden');
-      fillingForDropdownMenu?.classList.remove('flex');
-      if (formInitialDetectionMsg) formInitialDetectionMsg.classList.remove('hidden');
-      isEditingSources = true;
-      if (toggleEditSourcesBtn) {
-        toggleEditSourcesBtn.textContent = 'Done';
-        toggleEditSourcesBtn.classList.add('border-[#4f5bd5]', 'text-[#4f5bd5]');
-      }
-      prefillSourcesList?.querySelectorAll('.prefill-source-row').forEach(row => {
-        const badge = row.querySelector('.source-toggle-badge');
-        row.classList.add('cursor-pointer', 'hover:border-[#4f5bd5]/50');
-        if (badge) badge.classList.remove('hidden');
-      });
-      formAssistantMessages.scrollTop = 0;
-    });
-
-    function getOrderedStepsMeta() {
-      return [
-        {
-          id: 'discrepancies',
-          num: 1,
-          title: 'Review discrepancies',
-          remaining: pendingConflictsQueue.length,
-          doneSummary: stepCompletionSummary.discrepancies
-        },
-        {
-          id: 'verify',
-          num: 2,
-          title: 'Verify values',
-          remaining: pendingUncertainQueue.length,
-          doneSummary: stepCompletionSummary.verify
-        },
-        {
-          id: 'questions',
-          num: 3,
-          title: 'Answer questions',
-          remaining: pendingQuestionsQueue.length,
-          doneSummary: stepCompletionSummary.questions
-        },
-        {
-          id: 'sign',
-          num: 4,
-          title: 'Sign & date',
-          remaining: stepCompletionSummary.sign ? 0 : 1,
-          doneSummary: stepCompletionSummary.sign
+    const recentDonorCatalog = {
+      license: {
+        sourceLabel: 'Drivers_License_Alex_Mercer.pdf',
+        data: {
+          fullName: 'Alex Michael Mercer',
+          dob: '04181992',
+          address: '742 NW Everett Street, Unit 4B',
+          city: 'Portland',
+          state: 'OR',
+          zip: '97210',
+          authName: 'Alex Michael Mercer'
         }
-      ];
-    }
-
-    function getFirstUnfinishedStepId() {
-      if (pendingConflictsQueue.length > 0) return 'discrepancies';
-      if (pendingUncertainQueue.length > 0) return 'verify';
-      if (pendingQuestionsQueue.length > 0) return 'questions';
-      return 'sign';
-    }
-
-    function updateThinStepProgressLine() {
-      if (!thinStepProgressWrapper || !isPrefillExecuted) return;
-      thinStepProgressWrapper.classList.remove('hidden');
-
-      const steps = getOrderedStepsMeta();
-      const allDone = steps.every(s => s.remaining === 0);
-      const currentMeta = steps.find(s => s.id === activeWorkflowStep) || steps[0];
-      const dotEl = thinStepProgressBtn?.querySelector('span.rounded-full');
-
-      if (thinStepProgressText) {
-        if (allDone) {
-          thinStepProgressText.textContent = '✓ All steps done';
-          thinStepProgressText.classList.add('text-[#059669]');
-          thinStepProgressText.classList.remove('text-[#18191c]');
-          if (dotEl) dotEl.classList.add('hidden');
-        } else if (currentMeta) {
-          thinStepProgressText.textContent = `Step ${currentMeta.num} of 4 · ${currentMeta.title}`;
-          thinStepProgressText.classList.remove('text-[#059669]');
-          thinStepProgressText.classList.add('text-[#18191c]');
-          if (dotEl) dotEl.classList.remove('hidden');
+      },
+      lease: {
+        sourceLabel: 'Previous_Lease_Agreement.pdf',
+        data: {
+          prevAddress1: '1180 SW 10th Ave, Apt 204',
+          prevFrom1: '05/2023',
+          prevTo1: '12/2026',
+          prevRent1: '1,950',
+          prevLandlordPhone1: '(503) 555-0133'
+        }
+      },
+      employment: {
+        sourceLabel: 'Employment_Verification_2026.pdf',
+        data: {
+          employer: 'Cascade Systems Corp.',
+          position: 'Senior Product Manager',
+          income: '8,900.00',
+          supervisorPhone: '(503) 555-0174',
+          employmentType: 'Full-time'
         }
       }
+    };
 
-      if (!expandedStepsPopover) return;
-      expandedStepsPopover.innerHTML = steps.map(step => {
-        const isCurrent = activeWorkflowStep === step.id && !allDone;
-        const isDone = step.remaining === 0 && !isCurrent;
-
-        if (isDone) {
-          const suffix = step.doneSummary ? ` · <span class="text-[#68707e] font-normal">${step.doneSummary}</span>` : '';
-          return `
-            <div class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] font-medium text-[#059669]">
-              <span class="shrink-0">✓</span>
-              <span class="truncate">${step.title}${suffix}</span>
-            </div>
-          `;
-        }
-
-        if (isCurrent) {
-          const pill = step.id !== 'sign' && step.remaining > 0
-            ? `<span class="px-1.5 py-0.5 rounded-full bg-[#4f5bd5] text-white text-[10px] font-semibold leading-none shrink-0">${step.remaining}</span>`
-            : '';
-          return `
-            <div class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#4f5bd5]/[0.08] text-[12px] font-semibold text-[#18191c]">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-4 h-4 rounded-full bg-[#4f5bd5] text-white text-[10px] font-bold flex items-center justify-center shrink-0">${step.num}</span>
-                <span class="truncate">${step.title}</span>
-              </div>
-              ${pill}
-            </div>
-          `;
-        }
-
-        const badge = step.id !== 'sign' && step.remaining > 0
-          ? `<span class="text-[11px] text-[#68707e] shrink-0">${step.remaining}</span>`
-          : '';
-        return `
-          <div class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] text-[#68707e]">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-4 h-4 rounded-full border border-[#d2d6e0] text-[#68707e] text-[10px] font-semibold flex items-center justify-center shrink-0">${step.num}</span>
-              <span class="truncate">${step.title}</span>
-            </div>
-            ${badge}
-          </div>
-        `;
-      }).join('');
-    }
-
-    if (thinStepProgressBtn && expandedStepsPopover) {
-      thinStepProgressBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const isHidden = expandedStepsPopover.classList.contains('hidden');
-        expandedStepsPopover.classList.toggle('hidden', !isHidden);
-        expandedStepsPopover.classList.toggle('flex', isHidden);
-        if (thinStepChevron) thinStepChevron.classList.toggle('rotate-180', isHidden);
-      });
-    }
-
-    function collapseCompletedStepInChat(stepId, summaryText) {
-      if (stepCompletionSummary[stepId]) {
-        const ws = document.getElementById('activeStepWorkspaceCard');
-        if (ws) ws.remove();
-        return;
-      }
-      const ws = document.getElementById('activeStepWorkspaceCard');
-      if (ws) {
-        ws.removeAttribute('id');
-        ws.className = 'w-full min-w-0';
-        ws.innerHTML = `
-          <div class="w-full min-w-0 rounded-[10px] border border-[#e2e5ec] bg-[#f8f9fb] px-3 py-2 text-[12px] font-medium text-[#059669] truncate" title="✓ ${summaryText}">
-            ✓ ${summaryText}
-          </div>
-        `;
-      }
-      stepCompletionSummary[stepId] = summaryText;
-    }
-
-    function activateWorkflowStep(stepId) {
-      // Automatically skip steps that have 0 items and mark them ✓
-      if (stepId === 'discrepancies' && pendingConflictsQueue.length === 0) {
-        if (!stepCompletionSummary.discrepancies) {
-          stepCompletionSummary.discrepancies = 'No discrepancies';
-        }
-        activateWorkflowStep('verify');
-        return;
-      }
-      if (stepId === 'verify' && pendingUncertainQueue.length === 0) {
-        if (!stepCompletionSummary.verify) {
-          stepCompletionSummary.verify = 'No uncertain values';
-        }
-        activateWorkflowStep('questions');
-        return;
-      }
-      if (stepId === 'questions' && pendingQuestionsQueue.length === 0) {
-        if (!stepCompletionSummary.questions) {
-          stepCompletionSummary.questions = 'No questions left';
-        }
-        activateWorkflowStep('sign');
-        return;
-      }
-
-      activeWorkflowStep = stepId;
-      clearPreviewFieldHighlights();
-      showUncertainOverlay = (stepId === 'verify');
-      syncSpecialHighlights();
-      updateThinStepProgressLine();
-
-      if (stepId === 'discrepancies') {
-        renderDiscrepanciesStepWorkspace();
-      } else if (stepId === 'verify') {
-        renderVerifyValuesStepWorkspace();
-      } else if (stepId === 'questions') {
-        renderQuestionsStepWorkspace();
-      } else if (stepId === 'sign') {
-        runPreSignCheckAndRender();
-      }
-    }
-
-    function advanceToNextWorkflowStep(completedStepId) {
-      if (completedStepId === 'discrepancies') {
-        const summaryPieces = resolvedConflictsHistory.map(c =>
-          c.key === 'income'
-            ? `income $${c.chosenVal.replace(/\.00$/, '')}`
-            : `${c.label.replace(' code', '')} ${c.chosenVal}`
-        );
-        const line = `Discrepancies · ${summaryPieces.join(', ') || 'resolved'}`;
-        collapseCompletedStepInChat('discrepancies', line);
-      } else if (completedStepId === 'verify') {
-        const confirmed = resolvedUncertainHistory.filter(u => u.outcome === 'confirmed').length;
-        const edited = resolvedUncertainHistory.filter(u => u.outcome === 'edited').length;
-        const cleared = resolvedUncertainHistory.filter(u => u.outcome === 'cleared').length;
-        const parts = [];
-        if (confirmed) parts.push(`${confirmed} confirmed`);
-        if (edited) parts.push(`${edited} edited`);
-        if (cleared) parts.push(`${cleared} cleared`);
-        collapseCompletedStepInChat('verify', `Verify values · ${parts.join(', ') || 'checked'}`);
-      } else if (completedStepId === 'questions') {
-        const formattedAnswers = resolvedQuestionsHistory.map(q => {
-          if (q.key === 'evicted') return `Evicted: ${q.answerDisplay}`;
-          if (q.key === 'moveInDate') return `Move-in ${q.answerDisplay}`;
-          return q.shortLabel;
-        });
-        const line = `Questions · ${formattedAnswers.join(' · ') || 'answered'}`;
-        collapseCompletedStepInChat('questions', line);
-      }
-
-      const nextStep = getFirstUnfinishedStepId();
-      activateWorkflowStep(nextStep);
-    }
-
-    function updateConfirmPrefillButtonLabel() {
-      if (!confirmBatchPrefillLabel || !prefillSourcesList) return;
-      const enabledRows = Array.from(prefillSourcesList.querySelectorAll('.prefill-source-row[data-enabled="true"]'));
-      if (enabledRows.length === 0) {
-        confirmBatchPrefillBtn.disabled = true;
-        confirmBatchPrefillBtn.classList.add('opacity-45', 'cursor-not-allowed');
-        confirmBatchPrefillLabel.textContent = 'Select at least 1 source';
-        return;
-      }
-      confirmBatchPrefillBtn.disabled = false;
-      confirmBatchPrefillBtn.classList.remove('opacity-45', 'cursor-not-allowed');
-
-      if (selectedRecipientKey !== 'personal') {
-        const prof = vaultProfilesCatalog[selectedRecipientKey];
-        const count = Object.keys(prof?.data || {}).length + 12;
-        confirmBatchPrefillLabel.textContent = `Fill · ${count} fields`;
-        return;
-      }
-
-      // Exact pre-fill count matching the actual populated fields from selected sources
-      const keySet = new Set();
-      enabledRows.forEach(r => {
-        const k = r.dataset.sourceKey;
-        if (k === 'profile') {
-          Object.keys(vaultProfilesCatalog.personal.data).forEach(dk => {
-            if (!['employmentType', 'pets', 'evicted', 'moveInDate'].includes(dk)) keySet.add(dk);
-          });
-        } else if (recentDonorCatalog[k]) {
-          Object.keys(recentDonorCatalog[k].data).forEach(dk => {
-            if (dk !== 'employmentType') keySet.add(dk);
-          });
-        }
-      });
-
-      // Expand multi-box fields (DOB = 8 boxes, SSN = 9 boxes)
-      let exactFieldCount = 0;
-      keySet.forEach(dk => {
-        if (dk === 'dob') exactFieldCount += 8;
-        else if (dk === 'ssn') exactFieldCount += 9;
-        else exactFieldCount += 1;
-      });
-      confirmBatchPrefillLabel.textContent = `Fill · ${exactFieldCount} fields`;
-    }
-
-    if (fillingForDropdownMenu) {
-      fillingForDropdownMenu.querySelectorAll('.recipient-option').forEach(opt => {
-        opt.addEventListener('click', () => {
-          selectedRecipientKey = opt.dataset.recipient;
-          const labelMap = {
-            personal: 'Alex Mercer',
-            client: 'Elena Rostova',
-            company: 'Northstar Labs Inc.'
-          };
-          selectedRecipientLabel.textContent = labelMap[selectedRecipientKey] || 'Alex Mercer';
-          fillingForDropdownMenu.classList.add('hidden');
-          fillingForDropdownMenu.classList.remove('flex');
-          updateConfirmPrefillButtonLabel();
-        });
+    function renderCheckboxGroup(groupKey) {
+      const meta = checkboxGroupsMeta.find(g => g.key === groupKey);
+      if (!meta) return;
+      const selectedOption = checkboxGroups[groupKey];
+      const groupCbs = allDocCheckboxes.slice(meta.startIdx, meta.endIdx);
+      groupCbs.forEach(cb => {
+        const optText = cb.parentElement?.textContent?.trim() || '';
+        const isSelected = Boolean(selectedOption && optText.toLowerCase() === selectedOption.toLowerCase());
+        cb.setAttribute('data-checked', isSelected ? 'true' : 'false');
+        cb.classList.toggle('af-field-filled', isSelected);
+        cb.classList.toggle('af-field-empty', !selectedOption);
       });
     }
 
-    if (toggleEditSourcesBtn && prefillSourcesList) {
-      toggleEditSourcesBtn.addEventListener('click', () => {
-        isEditingSources = !isEditingSources;
-        toggleEditSourcesBtn.textContent = isEditingSources ? 'Done' : 'Edit sources';
-        toggleEditSourcesBtn.classList.toggle('border-[#4f5bd5]', isEditingSources);
-        toggleEditSourcesBtn.classList.toggle('text-[#4f5bd5]', isEditingSources);
+    checkboxGroupsMeta.forEach(meta => {
+      const groupCbs = allDocCheckboxes.slice(meta.startIdx, meta.endIdx);
+      groupCbs.forEach(cb => {
+        const labelEl = cb.parentElement;
+        if (!labelEl) return;
+        labelEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const optText = labelEl.textContent?.trim() || '';
+          const prevVal = checkboxGroups[meta.key];
+          const nextVal = (prevVal && prevVal.toLowerCase() === optText.toLowerCase()) ? null : optText;
+          if (prevVal === nextVal) return;
 
-        prefillSourcesList.querySelectorAll('.prefill-source-row').forEach(row => {
-          const badge = row.querySelector('.source-toggle-badge');
-          row.classList.toggle('cursor-pointer', isEditingSources);
-          row.classList.toggle('hover:border-[#4f5bd5]/50', isEditingSources);
-          if (badge) badge.classList.toggle('hidden', !isEditingSources);
-        });
-      });
-
-      prefillSourcesList.querySelectorAll('.prefill-source-row').forEach(row => {
-        row.addEventListener('mouseenter', () => {
-          const key = row.dataset.sourceKey;
-          if (recentDonorCatalog[key]) {
-            highlightPreviewFieldsForKeys(Object.keys(recentDonorCatalog[key].data));
-          } else if (key === 'profile' && vaultProfilesCatalog[selectedRecipientKey]) {
-            highlightPreviewFieldsForKeys(Object.keys(vaultProfilesCatalog[selectedRecipientKey].data));
-          }
-        });
-        row.addEventListener('mouseleave', clearPreviewFieldHighlights);
-
-        row.addEventListener('click', () => {
-          if (!isEditingSources) return;
-          const nextEnabled = row.dataset.enabled !== 'true';
-          syncSourceSelectionState(row.dataset.sourceKey, nextEnabled);
-        });
-      });
-    }
-
-    function ensureWorkspaceContainer() {
-      let ws = document.getElementById('activeStepWorkspaceCard');
-      if (!ws) {
-        ws = document.createElement('div');
-        ws.id = 'activeStepWorkspaceCard';
-        ws.className = 'flex flex-col gap-2 w-full min-w-0';
-        formAssistantMessages.appendChild(ws);
-      }
-      return ws;
-    }
-
-    function pauseCurrentActiveStepCard() {
-      const ws = document.getElementById('activeStepWorkspaceCard');
-      if (!ws) return;
-      const title = ws.dataset.cardTitle || 'Current item';
-      ws.removeAttribute('id');
-      ws.className = 'w-full min-w-0';
-      ws.innerHTML = `
-        <div class="w-full min-w-0 rounded-[10px] border border-[#e2e5ec] bg-[#f8f9fb] px-3 py-1.5 text-[11.5px] text-[#68707e] truncate" title="${title} · continued below">
-          ${title} · continued below
-        </div>
-      `;
-    }
-
-    function scrollActiveWorkspaceIntoView() {
-      requestAnimationFrame(() => {
-        if (!formAssistantMessages) return;
-        formAssistantMessages.scrollTo({
-          top: formAssistantMessages.scrollHeight,
-          behavior: 'smooth'
-        });
-      });
-    }
-
-    // STEP 1 WORKSPACE: DISCREPANCIES (One card at a time, "Discrepancy 1 of 2" in header)
-    function renderDiscrepanciesStepWorkspace() {
-      if (pendingConflictsQueue.length === 0) {
-        advanceToNextWorkflowStep('discrepancies');
-        return;
-      }
-
-      const ws = ensureWorkspaceContainer();
-      const currentItem = pendingConflictsQueue[0];
-      const currentIdx = resolvedConflictsHistory.length + 1;
-      const totalItems = totalDiscrepanciesCount || (resolvedConflictsHistory.length + pendingConflictsQueue.length);
-      ws.dataset.cardTitle = currentItem.label;
-      ws.dataset.cardProgress = `Discrepancy ${currentIdx} of ${totalItems}`;
-      focusAndPulseDocumentTargets(getInputsForSemanticKey(currentItem.key));
-
-      const recommendedOpt = currentItem.recommendedChoice === 'incoming'
-        ? { val: currentItem.incomingVal, source: currentItem.incomingSource, date: currentItem.incomingDate, choiceKey: 'incoming' }
-        : { val: currentItem.existingVal, source: currentItem.existingSource, date: currentItem.existingDate, choiceKey: 'existing' };
-
-      const alternateOpt = currentItem.recommendedChoice === 'incoming'
-        ? { val: currentItem.existingVal, source: currentItem.existingSource, date: currentItem.existingDate, choiceKey: 'existing' }
-        : { val: currentItem.incomingVal, source: currentItem.incomingSource, date: currentItem.incomingDate, choiceKey: 'incoming' };
-
-      ws.innerHTML = `
-        <div id="activeConflictCard" class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2 min-w-0">
-            <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentItem.label}</span>
-            <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">Discrepancy ${currentIdx} of ${totalItems}</span>
-          </div>
-
-          <!-- Pre-selected Recommended Option -->
-          <div class="w-full min-w-0 px-3 py-2 rounded-[10px] border-2 border-[#4f5bd5] bg-[#4f5bd5]/[0.05]">
-            <div class="flex items-center justify-between gap-1.5 mb-0.5 min-w-0">
-              <span class="text-[10.5px] font-medium text-[#4f5bd5] truncate min-w-0">${recommendedOpt.source} · ${recommendedOpt.date}</span>
-              <span class="px-1.5 py-0.5 rounded-[5px] bg-[#4f5bd5] text-white text-[9.5px] font-semibold shrink-0">Recommended</span>
-            </div>
-            <div class="text-[13px] font-semibold text-[#18191c] break-words">${recommendedOpt.val}</div>
-          </div>
-
-          <!-- Secondary Alternate Option -->
-          <button type="button" id="useAlternateConflictBtn" class="group w-full min-w-0 text-left px-3 py-2 rounded-[10px] border border-[#e2e5ec] hover:border-[#4f5bd5]/60 bg-[#f8f9fb] hover:bg-white transition-all cursor-pointer">
-            <div class="flex items-center justify-between gap-1.5 mb-0.5 min-w-0">
-              <span class="text-[10.5px] text-[#68707e] truncate min-w-0">${alternateOpt.source} · ${alternateOpt.date}</span>
-              <span class="text-[10px] font-semibold text-[#4f5bd5] opacity-80 group-hover:opacity-100 shrink-0">Use instead</span>
-            </div>
-            <div class="text-[12.5px] font-medium text-[#363a43] break-words">${alternateOpt.val}</div>
-          </button>
-
-          <div class="text-[11px] text-[#68707e] leading-[1.35] break-words">
-            ${currentItem.reason}
-          </div>
-
-          <button type="button" id="useRecommendedConflictBtn" class="w-full min-w-0 h-9 px-3 rounded-[10px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs">
-            <span class="truncate">Use recommended (${recommendedOpt.val})</span>
-          </button>
-        </div>
-      `;
-
-      const activeCardEl = document.getElementById('activeConflictCard');
-      if (activeCardEl) {
-        activeCardEl.addEventListener('mouseenter', () => highlightPreviewFieldsForKeys([currentItem.key]));
-        activeCardEl.addEventListener('mouseleave', () => {
-          allDocInputs.forEach(i => i.classList.remove('af-field-preview-hover'));
-        });
-      }
-
-      function resolveCurrentConflict(selectedOpt) {
-        populateDocumentFields({ [currentItem.key]: selectedOpt.val }, selectedOpt.source, { animate: true });
-        resolvedConflictsHistory.push({
-          ...currentItem,
-          chosenVal: selectedOpt.val,
-          chosenSource: selectedOpt.source
-        });
-        pendingConflictsQueue.shift();
-        updateThinStepProgressLine();
-        if (pendingConflictsQueue.length > 0) {
-          renderDiscrepanciesStepWorkspace();
-        } else {
-          advanceToNextWorkflowStep('discrepancies');
-        }
-      }
-
-      document.getElementById('useRecommendedConflictBtn')?.addEventListener('click', () => {
-        resolveCurrentConflict(recommendedOpt);
-      });
-
-      document.getElementById('useAlternateConflictBtn')?.addEventListener('click', () => {
-        resolveCurrentConflict(alternateOpt);
-      });
-
-      scrollActiveWorkspaceIntoView();
-    }
-
-    // STEP 2 WORKSPACE: VERIFY LOW-CONFIDENCE VALUES (One card at a time, "Value 1 of 3" in header)
-    function renderVerifyValuesStepWorkspace() {
-      if (pendingUncertainQueue.length === 0) {
-        advanceToNextWorkflowStep('verify');
-        return;
-      }
-
-      const ws = ensureWorkspaceContainer();
-      const currentItem = pendingUncertainQueue[0];
-      const currentIdx = resolvedUncertainHistory.length + 1;
-      const totalItems = totalVerifyCount || (resolvedUncertainHistory.length + pendingUncertainQueue.length);
-      ws.dataset.cardTitle = currentItem.label;
-      ws.dataset.cardProgress = `Value ${currentIdx} of ${totalItems}`;
-      focusAndPulseDocumentTargets([currentItem.inputEl]);
-
-      ws.innerHTML = `
-        <div id="activeVerifyCard" class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2 min-w-0">
-            <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentItem.label}</span>
-            <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">Value ${currentIdx} of ${totalItems}</span>
-          </div>
-
-          <div id="verifyReadonlyBox" class="w-full min-w-0 px-3 py-2 rounded-[10px] border border-[#e2e5ec] bg-[#f8f9fb]">
-            <div class="text-[10px] font-semibold text-[#4f5bd5] mb-0.5 truncate">${currentItem.sourceLabel}</div>
-            <div class="text-[12.5px] font-medium text-[#18191c] break-words">${currentItem.value}</div>
-          </div>
-
-          <div id="verifyInlineEditBox" class="hidden w-full min-w-0 flex-col gap-1.5">
-            <input type="text" id="verifyInlineEditInput" value="${currentItem.value.replace(/"/g, '&quot;')}" class="w-full min-w-0 h-8 px-2.5 rounded-[8px] border border-[#4f5bd5] text-[12.5px] text-[#18191c] outline-none bg-white" />
-            <div class="flex items-center gap-1.5">
-              <button type="button" id="saveVerifyInlineEditBtn" class="flex-1 min-w-0 h-8 px-3 rounded-[8px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer truncate">Save &amp; continue</button>
-              <button type="button" id="cancelVerifyInlineEditBtn" class="h-8 px-2.5 rounded-[8px] border border-[#e2e5ec] bg-white text-[12px] text-[#68707e] cursor-pointer shrink-0">Cancel</button>
-            </div>
-          </div>
-
-          <div class="text-[11px] text-[#68707e] leading-[1.35] break-words">
-            ${currentItem.reason}
-          </div>
-
-          <div id="verifyPrimaryActionRow" class="flex items-center gap-1.5 w-full min-w-0">
-            <button type="button" id="verifyLooksRightBtn" class="flex-1 min-w-0 h-8 px-2.5 rounded-[9px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer truncate">
-              Looks right
-            </button>
-            <button type="button" id="verifyEditBtn" class="h-8 px-2.5 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#f6f7f9] text-[#18191c] text-[12px] font-medium transition-colors cursor-pointer shrink-0">
-              Edit
-            </button>
-            <button type="button" id="verifyClearBtn" class="h-8 px-2.5 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#fef2f2] hover:border-[#fecaca] hover:text-[#dc2626] text-[#68707e] text-[12px] font-medium transition-colors cursor-pointer shrink-0">
-              Clear
-            </button>
-          </div>
-        </div>
-      `;
-
-      const verifyCardEl = document.getElementById('activeVerifyCard');
-      if (verifyCardEl) {
-        verifyCardEl.addEventListener('mouseenter', () => {
-          currentItem.inputEl.classList.add('af-field-preview-hover');
-        });
-        verifyCardEl.addEventListener('mouseleave', () => {
-          currentItem.inputEl.classList.remove('af-field-preview-hover');
-        });
-      }
-
-      function completeVerifyItem(outcome, updatedVal) {
-        delete currentItem.inputEl.dataset.uncertain;
-        if (outcome === 'clear') {
-          currentItem.inputEl.value = '';
-          delete currentItem.inputEl.dataset.aiFilled;
-          markTargetsSystemWritten([currentItem.inputEl]);
-          updateFieldCounter();
-        } else if (outcome === 'edited') {
-          currentItem.inputEl.value = updatedVal;
-          currentItem.inputEl.dataset.afSource = 'Edited by you';
-          markTargetsSystemWritten([currentItem.inputEl]);
-          flashFieldUpdated([currentItem.inputEl], 'Edited by you');
-          updateFieldCounter();
-        } else {
-          flashFieldUpdated([currentItem.inputEl], currentItem.sourceLabel);
-        }
-
-        syncSpecialHighlights();
-        resolvedUncertainHistory.push({
-          ...currentItem,
-          outcome: outcome === 'clear' ? 'cleared' : outcome === 'edited' ? 'edited' : 'confirmed',
-          finalVal: outcome === 'clear' ? '' : (updatedVal || currentItem.value)
-        });
-        pendingUncertainQueue.shift();
-        updateThinStepProgressLine();
-
-        if (pendingUncertainQueue.length > 0) {
-          renderVerifyValuesStepWorkspace();
-        } else {
-          showUncertainOverlay = false;
-          syncSpecialHighlights();
-          advanceToNextWorkflowStep('verify');
-        }
-      }
-
-      document.getElementById('verifyLooksRightBtn')?.addEventListener('click', () => {
-        completeVerifyItem('confirmed');
-      });
-
-      document.getElementById('verifyClearBtn')?.addEventListener('click', () => {
-        completeVerifyItem('clear');
-      });
-
-      document.getElementById('verifyEditBtn')?.addEventListener('click', () => {
-        document.getElementById('verifyReadonlyBox')?.classList.add('hidden');
-        document.getElementById('verifyPrimaryActionRow')?.classList.add('hidden');
-        const editBox = document.getElementById('verifyInlineEditBox');
-        if (editBox) {
-          editBox.classList.remove('hidden');
-          editBox.classList.add('flex');
-          const inp = document.getElementById('verifyInlineEditInput');
-          if (inp) {
-            inp.focus();
-            inp.select();
-          }
-        }
-      });
-
-      document.getElementById('cancelVerifyInlineEditBtn')?.addEventListener('click', () => {
-        document.getElementById('verifyReadonlyBox')?.classList.remove('hidden');
-        document.getElementById('verifyPrimaryActionRow')?.classList.remove('hidden');
-        const editBox = document.getElementById('verifyInlineEditBox');
-        if (editBox) {
-          editBox.classList.add('hidden');
-          editBox.classList.remove('flex');
-        }
-      });
-
-      document.getElementById('saveVerifyInlineEditBtn')?.addEventListener('click', () => {
-        const newVal = document.getElementById('verifyInlineEditInput')?.value.trim() || '';
-        if (!newVal) {
-          completeVerifyItem('clear');
-        } else {
-          completeVerifyItem('edited', newVal);
-        }
-      });
-
-      scrollActiveWorkspaceIntoView();
-    }
-
-    // STEP 3 WORKSPACE: QUESTIONS (One card at a time, "Question 1 of 4" in header)
-    function renderQuestionsStepWorkspace() {
-      if (pendingQuestionsQueue.length === 0) {
-        advanceToNextWorkflowStep('questions');
-        return;
-      }
-
-      const ws = ensureWorkspaceContainer();
-      const currentQ = pendingQuestionsQueue[0];
-      const currentIdx = resolvedQuestionsHistory.length + 1;
-      const totalItems = resolvedQuestionsHistory.length + pendingQuestionsQueue.length;
-      ws.dataset.cardTitle = currentQ.title;
-      ws.dataset.cardProgress = `Question ${currentIdx} of ${totalItems}`;
-
-      if (currentQ.key === 'employmentType') {
-        focusAndPulseDocumentTargets(allDocCheckboxes.slice(0, 5));
-      } else if (currentQ.key === 'pets') {
-        focusAndPulseDocumentTargets(allDocCheckboxes.slice(5, 7));
-      } else if (currentQ.key === 'evicted') {
-        focusAndPulseDocumentTargets(allDocCheckboxes.slice(7, 9));
-      } else if (currentQ.key === 'petDetails') {
-        focusAndPulseDocumentTargets(getInputsForSemanticKey('petDetails'));
-      } else if (currentQ.key === 'moveInDate') {
-        focusAndPulseDocumentTargets(getInputsForSemanticKey('moveInDate'));
-      }
-
-      let bodyControlsHtml = '';
-      if (currentQ.type === 'choice') {
-        const preselected = currentQ.preselected || null;
-        const buttonsHtml = currentQ.options.map(opt => {
-          const isPre = preselected === opt;
-          return `
-            <button type="button" data-q-choice="${opt}" class="q-choice-tap-btn px-3 py-1.5 rounded-[8px] border ${isPre ? 'border-[#4f5bd5] bg-[#4f5bd5]/[0.08] text-[#4f5bd5] font-semibold' : 'border-[#e2e5ec] bg-[#f8f9fb] text-[#18191c] font-medium'} hover:border-[#4f5bd5] hover:bg-[#4f5bd5]/[0.08] text-[12px] transition-colors cursor-pointer">
-              ${opt}${isPre ? ' ✓' : ''}
-            </button>
-          `;
-        }).join('');
-
-        bodyControlsHtml = `
-          ${currentQ.hint ? `<div class="text-[11px] text-[#4f5bd5] font-medium">${currentQ.hint}</div>` : ''}
-          <div class="flex flex-wrap gap-1.5">${buttonsHtml}</div>
-          ${preselected ? `
-            <button type="button" id="confirmPreselectedQuestionBtn" class="w-full h-9 px-3 rounded-[10px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12.5px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer shadow-xs">
-              Confirm ${preselected}
-            </button>
-          ` : ''}
-        `;
-      } else if (currentQ.type === 'text') {
-        bodyControlsHtml = `
-          <div class="flex items-center gap-1.5">
-            <input type="text" id="qFreeTextInput" placeholder="${currentQ.placeholder || 'Type your answer...'}" class="flex-1 h-8 px-2.5 rounded-[8px] border border-[#e2e5ec] focus:border-[#4f5bd5] text-[12.5px] text-[#18191c] outline-none bg-white" />
-            <button type="button" id="submitQFreeTextBtn" class="h-8 px-3 rounded-[8px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer">Apply</button>
-          </div>
-        `;
-      } else if (currentQ.type === 'date') {
-        bodyControlsHtml = `
-          <div class="flex items-center gap-1.5">
-            <input type="date" id="qDatePickerInput" value="2027-01-01" class="flex-1 h-8 px-2.5 rounded-[8px] border border-[#e2e5ec] focus:border-[#4f5bd5] text-[12.5px] text-[#18191c] outline-none bg-white" />
-            <button type="button" id="submitQDateBtn" class="h-8 px-3 rounded-[8px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer">Apply</button>
-          </div>
-        `;
-      }
-
-      ws.innerHTML = `
-        <div class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2 min-w-0">
-            <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentQ.title}</span>
-            <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">Question ${currentIdx} of ${totalItems}</span>
-          </div>
-          ${bodyControlsHtml}
-        </div>
-      `;
-
-      function submitQuestionAnswer(rawVal, formattedDisplay) {
-        if (currentQ.key === 'moveInDate') {
-          const parts = String(rawVal).split('-');
-          const mmddyyyy = parts.length === 3 ? `${parts[1]}${parts[2]}${parts[0]}` : rawVal;
-          populateDocumentFields({ moveInDate: mmddyyyy }, 'Edited by you', { animate: true });
-        } else {
-          populateDocumentFields({ [currentQ.key]: rawVal }, 'Edited by you', { animate: true });
-        }
-
-        if (currentQ.key === 'pets') {
-          if (rawVal === 'Yes') {
-            pendingQuestionsQueue.splice(1, 0, {
-              key: 'petDetails',
-              title: 'Type and weight?',
-              type: 'text',
-              placeholder: 'e.g., Dog, 25 lbs',
-              shortLabel: 'Pets: Yes'
-            });
+          checkboxGroups[meta.key] = nextVal;
+          renderCheckboxGroup(meta.key);
+          if (nextVal) {
+            userConfirmedFieldKeys.add(meta.key);
           } else {
-            updateFieldCounter();
+            userConfirmedFieldKeys.delete(meta.key);
           }
-        }
 
-        resolvedQuestionsHistory.push({
-          ...currentQ,
-          answerDisplay: formattedDisplay || rawVal,
-          shortLabel: currentQ.key === 'pets' ? `Pets: ${rawVal}` : (formattedDisplay || rawVal)
+          if (meta.key === 'pets') {
+            const petInp = getInputsForSemanticKey('petDetails')[0];
+            if (petInp) {
+              if (nextVal === 'Yes') {
+                if (!petInp.value.trim() && savedPetDetailsText) {
+                  petInp.value = savedPetDetailsText;
+                }
+              } else {
+                if (petInp.value.trim()) {
+                  savedPetDetailsText = petInp.value.trim();
+                }
+                petInp.value = '';
+              }
+            }
+          }
+
+          updateFieldCounter();
+
+          if (isPrefillExecuted && formAssistantMessages) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'text-[12.5px] text-[#18191c] leading-[1.45]';
+            if (nextVal) {
+              msgDiv.appendChild(document.createTextNode('You changed '));
+              const qStrong = document.createElement('strong');
+              qStrong.textContent = meta.label;
+              msgDiv.appendChild(qStrong);
+              msgDiv.appendChild(document.createTextNode(' to '));
+              const vStrong = document.createElement('strong');
+              vStrong.textContent = nextVal;
+              msgDiv.appendChild(vStrong);
+              if (meta.key === 'pets' && nextVal === 'No') {
+                msgDiv.appendChild(document.createTextNode(' — cleared '));
+                const depStrong = document.createElement('strong');
+                depStrong.textContent = 'pet type and weight';
+                msgDiv.appendChild(depStrong);
+                msgDiv.appendChild(document.createTextNode(', no longer required.'));
+              } else {
+                msgDiv.appendChild(document.createTextNode('.'));
+              }
+            } else {
+              msgDiv.appendChild(document.createTextNode('Cleared '));
+              const qStrong = document.createElement('strong');
+              qStrong.textContent = meta.label;
+              msgDiv.appendChild(qStrong);
+              msgDiv.appendChild(document.createTextNode('.'));
+            }
+            appendAssistantBubble('ai', msgDiv);
+          }
         });
-        pendingQuestionsQueue.shift();
-        updateThinStepProgressLine();
-
-        if (pendingQuestionsQueue.length > 0) {
-          renderQuestionsStepWorkspace();
-        } else {
-          advanceToNextWorkflowStep('questions');
-        }
-      }
-
-      ws.querySelectorAll('.q-choice-tap-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          submitQuestionAnswer(btn.dataset.qChoice);
-        });
       });
+    });
 
-      document.getElementById('confirmPreselectedQuestionBtn')?.addEventListener('click', () => {
-        submitQuestionAnswer(currentQ.preselected);
-      });
-
-      document.getElementById('submitQFreeTextBtn')?.addEventListener('click', () => {
-        const val = document.getElementById('qFreeTextInput')?.value.trim() || '';
-        if (!val) return;
-        submitQuestionAnswer(val);
-      });
-
-      document.getElementById('submitQDateBtn')?.addEventListener('click', () => {
-        const iso = document.getElementById('qDatePickerInput')?.value || '';
-        if (!iso) return;
-        const [y, m, d] = iso.split('-');
-        submitQuestionAnswer(iso, `${m}/${d}/${y}`);
-      });
-
-      scrollActiveWorkspaceIntoView();
+    function parseMonthYearToTotalMonths(str) {
+      const m = String(str || '').trim().match(/^(\d{1,2})\/(\d{4})$/);
+      if (!m) return null;
+      const month = Number(m[1]);
+      const year = Number(m[2]);
+      if (month < 1 || month > 12) return null;
+      return year * 12 + month;
     }
 
-    // STEP 5: FINAL CHECK BEFORE SIGNING (Empty required fields + unresolved inline ID hints)
-    function runPreSignCheckAndRender() {
-      const ws = ensureWorkspaceContainer();
-      ws.dataset.cardTitle = 'Before you sign';
-      ws.dataset.cardProgress = '';
-      const issueItems = [];
-
-      // 1. Check unresolved ID-critical hints
-      unresolvedIdHintsMap.forEach((hintObj, semKey) => {
-        issueItems.push({
-          type: 'id-hint',
-          key: semKey,
-          label: `${hintObj.label} differs from your ID (${hintObj.userVal} vs ${hintObj.licenseDisplay})`,
-          targetEl: hintObj.targetEl
-        });
-      });
-
-      // 2. Check empty required fields (excluding signature & signDate which are filled in Sign step)
-      const sigSet = new Set([
-        ...getInputsForSemanticKey('signature'),
-        ...getInputsForSemanticKey('signDate')
-      ]);
-      const emptyRequiredInputs = allDocInputs.filter(
-        inp => inp.dataset.naOptional !== 'true' && !sigSet.has(inp) && inp.value.trim().length === 0
+    function evaluateResidenceHistoryRules() {
+      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)')).filter(
+        inp => !inp.closest('#officeUseBox') && !inp.closest('#docSignatureOverlay') && inp.type !== 'range'
       );
+      const row1From = parseMonthYearToTotalMonths(textInputs[8]?.value);
+      const row1To = parseMonthYearToTotalMonths(textInputs[9]?.value);
+      let coversThreeYears = false;
+      if (row1From !== null && row1To !== null && row1To >= row1From) {
+        coversThreeYears = (row1To - row1From) >= 36;
+      }
 
-      // Deduplicate multi-box char fields (DOB, SSN, moveInDate)
-      const seenSemKeys = new Set();
-      emptyRequiredInputs.forEach(inp => {
+      const row2HasData = [12, 13, 14, 15, 16].some(idx => (textInputs[idx]?.value || '').trim().length > 0);
+      const row3HasData = [17, 18, 19, 20, 21].some(idx => (textInputs[idx]?.value || '').trim().length > 0);
+
+      [12, 13, 14, 15, 16].forEach(idx => {
+        if (textInputs[idx]) {
+          textInputs[idx].dataset.naOptional = (coversThreeYears && !row2HasData) ? 'true' : 'false';
+        }
+      });
+      [17, 18, 19, 20, 21].forEach(idx => {
+        if (textInputs[idx]) {
+          textInputs[idx].dataset.naOptional = (coversThreeYears && !row3HasData) ? 'true' : 'false';
+        }
+      });
+
+      // Co-applicant signature & date (textInputs[31], textInputs[32]) excluded when 1 occupant
+      const occupantsVal = (textInputs[26]?.value || '').trim();
+      const needsCoApplicant = occupantsVal !== '' && Number(occupantsVal) > 1;
+      [31, 32].forEach(idx => {
+        if (textInputs[idx]) {
+          textInputs[idx].dataset.naOptional = needsCoApplicant ? 'false' : 'true';
+        }
+      });
+
+      // Dependent pet type and weight (textInputs[27]) excluded unless Pets === 'Yes'
+      const petRequired = checkboxGroups.pets === 'Yes';
+      if (textInputs[27]) {
+        textInputs[27].dataset.naOptional = petRequired ? 'false' : 'true';
+      }
+
+      return { coversThreeYears, needsCoApplicant, petRequired };
+    }
+
+    function getSemanticKeyForInput(inp) {
+      if (!inp) return null;
+      const charBoxes = Array.from(documentSheet.querySelectorAll('.doc-char-box'));
+      const charIdx = charBoxes.indexOf(inp);
+      if (charIdx >= 0 && charIdx <= 7) return 'dob';
+      if (charIdx >= 8 && charIdx <= 16) return 'ssn';
+      if (charIdx >= 17 && charIdx <= 24) return 'moveInDate';
+
+      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)')).filter(
+        el => !el.closest('#officeUseBox') && !el.closest('#docSignatureOverlay') && el.type !== 'range'
+      );
+      const tIdx = textInputs.indexOf(inp);
+      const map = {
+        0: 'fullName',
+        1: 'phone',
+        2: 'email',
+        3: 'address',
+        4: 'city',
+        5: 'state',
+        6: 'zip',
+        7: 'prevAddress1',
+        8: 'prevFrom1',
+        9: 'prevTo1',
+        10: 'prevRent1',
+        11: 'prevLandlordPhone1',
+        22: 'employer',
+        23: 'position',
+        24: 'income',
+        25: 'supervisorPhone',
+        26: 'occupants',
+        27: 'petDetails',
+        28: 'authName',
+        29: 'signature',
+        30: 'signDate'
+      };
+      return map[tIdx] || null;
+    }
+
+    function getInputsForSemanticKey(key) {
+      const charBoxes = Array.from(documentSheet.querySelectorAll('.doc-char-box'));
+      if (key === 'dob') return charBoxes.slice(0, 8);
+      if (key === 'ssn') return charBoxes.slice(8, 17);
+      if (key === 'moveInDate') return charBoxes.slice(17, 25);
+
+      const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)')).filter(
+        el => !el.closest('#officeUseBox') && !el.closest('#docSignatureOverlay') && el.type !== 'range'
+      );
+      const revMap = {
+        fullName: 0,
+        phone: 1,
+        email: 2,
+        address: 3,
+        city: 4,
+        state: 5,
+        zip: 6,
+        prevAddress1: 7,
+        prevFrom1: 8,
+        prevTo1: 9,
+        prevRent1: 10,
+        prevLandlordPhone1: 11,
+        employer: 22,
+        position: 23,
+        income: 24,
+        supervisorPhone: 25,
+        occupants: 26,
+        petDetails: 27,
+        authName: 28,
+        signature: 29,
+        signDate: 30
+      };
+      const idx = revMap[key];
+      return idx !== undefined && textInputs[idx] ? [textInputs[idx]] : [];
+    }
+
+    function getRequiredFieldKeys() {
+      evaluateResidenceHistoryRules();
+      const descriptors = [];
+      const seenMultiKeys = new Set();
+
+      allDocInputs.forEach(inp => {
+        if (inp.dataset.naOptional === 'true') return;
         const semKey = getSemanticKeyForInput(inp);
-        if (semKey && seenSemKeys.has(semKey)) return;
-        if (semKey) seenSemKeys.add(semKey);
-        issueItems.push({
-          type: 'empty',
-          key: semKey,
-          label: `${(semKey && semanticFieldLabels[semKey]) || 'Required field'} is empty`,
-          targetEl: inp
+        if (semKey === 'dob' || semKey === 'ssn' || semKey === 'moveInDate') {
+          if (seenMultiKeys.has(semKey)) return;
+          seenMultiKeys.add(semKey);
+          const boxes = getInputsForSemanticKey(semKey);
+          const filledBoxes = boxes.filter(b => b.value.trim().length > 0).length;
+          descriptors.push({
+            key: semKey,
+            label: semanticFieldLabels[semKey] || semKey,
+            targets: boxes,
+            isFilled: filledBoxes === boxes.length,
+            isSignatureStepField: false
+          });
+        } else {
+          const isSigBox = semKey === 'signature';
+          const hasVisualSig = isSigBox && docSignatureOverlay && !docSignatureOverlay.classList.contains('hidden');
+          const isFilled = hasVisualSig || inp.value.trim().length > 0;
+          descriptors.push({
+            key: semKey || `input_${descriptors.length}`,
+            label: (semKey && semanticFieldLabels[semKey]) || 'Required field',
+            targets: [inp],
+            isFilled,
+            isSignatureStepField: semKey === 'signature' || semKey === 'signDate'
+          });
+        }
+      });
+
+      checkboxGroupsMeta.forEach(g => {
+        const groupCbs = allDocCheckboxes.slice(g.startIdx, g.endIdx);
+        descriptors.push({
+          key: g.key,
+          label: g.label,
+          targets: groupCbs,
+          isFilled: Boolean(checkboxGroups[g.key]),
+          isSignatureStepField: false
         });
       });
 
-      if (issueItems.length === 0) {
-        renderSignHandoffWorkspace();
+      return descriptors;
+    }
+
+    function getCanonicalFieldCounts() {
+      const descriptors = getRequiredFieldKeys();
+      const total = descriptors.length;
+      const filled = descriptors.filter(d => d.isFilled).length;
+      return { filled, total };
+    }
+
+    function updateFieldCounter() {
+      const resStatus = evaluateResidenceHistoryRules();
+      const { filled, total } = getCanonicalFieldCounts();
+
+      if (autofillCounter) autofillCounter.textContent = `${filled}/${total}`;
+      if (sidebarAutofillCount) sidebarAutofillCount.textContent = `${filled}/${total}`;
+      if (pillFilledCount) pillFilledCount.textContent = String(filled);
+      if (pillTotalCount) pillTotalCount.textContent = String(total);
+
+      allDocInputs.forEach(inp => {
+        const isOptional = inp.dataset.naOptional === 'true';
+        const isSigInput = getSemanticKeyForInput(inp) === 'signature';
+        const hasSig = isSigInput && docSignatureOverlay && !docSignatureOverlay.classList.contains('hidden');
+        const isFilled = hasSig || inp.value.trim().length > 0;
+
+        inp.classList.toggle('af-field-optional', isOptional);
+        inp.classList.toggle('af-field-filled', !isOptional && isFilled);
+        inp.classList.toggle('af-field-empty', !isOptional && !isFilled);
+      });
+
+      checkboxGroupsMeta.forEach(g => renderCheckboxGroup(g.key));
+      return resStatus;
+    }
+
+    function formatDobDigits(digits) {
+      const clean = String(digits || '').replace(/\D/g, '');
+      if (clean.length === 8) {
+        return `${clean.slice(0, 2)}-${clean.slice(2, 4)}-${clean.slice(4, 8)}`;
+      }
+      return String(digits || '');
+    }
+
+    function normalizeForSemanticComparison(key, val) {
+      const raw = String(val || '').trim();
+      if (key === 'dob' || key === 'moveInDate' || key === 'ssn' || key === 'phone' || key === 'zip') {
+        return raw.replace(/\D/g, '');
+      }
+      if (key === 'income' || key === 'prevRent1') {
+        return raw.replace(/[$,\s]/g, '').replace(/\.00$/, '');
+      }
+      return raw.toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function getSourcePriorityForKey(key, sourceLabel) {
+      const s = String(sourceLabel || '').toLowerCase();
+      if (s.includes('edited') || s.includes('entered by you')) return 100;
+      if (s.includes('license') && ['fullName', 'dob', 'address', 'city', 'state', 'zip', 'authName'].includes(key)) return 90;
+      if (s.includes('employment') && ['employer', 'position', 'income', 'supervisorPhone', 'employmentType'].includes(key)) return 85;
+      if (s.includes('lease') && key.startsWith('prev')) return 85;
+      if (s.includes('vault')) return 70;
+      return 60;
+    }
+
+    function getConflictRecommendationReason(key, recSource) {
+      if (String(recSource || '').toLowerCase().includes('license')) {
+        return 'Official government ID takes precedence for identity and address fields.';
+      }
+      if (String(recSource || '').toLowerCase().includes('employment')) {
+        return 'Newer 2026 employer verification letter.';
+      }
+      return 'Most recent verified document source.';
+    }
+
+    function markTargetsSystemWritten(targets) {
+      targets.forEach(el => {
+        if (!el) return;
+        el.dataset.writeSource = 'system';
+        setTimeout(() => {
+          delete el.dataset.writeSource;
+        }, 50);
+      });
+    }
+
+    function flashFieldUpdated(targets, sourceText) {
+      targets.forEach(el => {
+        if (!el) return;
+        el.classList.remove('af-field-flash-update');
+        void el.offsetWidth;
+        el.classList.add('af-field-flash-update');
+      });
+      if (sourceText && targets[0] && afFieldSourceToastTag && afFieldSourceTagText) {
+        const rect = targets[0].getBoundingClientRect();
+        afFieldSourceTagText.textContent = sourceText;
+        afFieldSourceToastTag.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+        afFieldSourceToastTag.style.top = `${Math.max(12, Math.round(rect.top - 6))}px`;
+        afFieldSourceToastTag.style.display = 'inline-flex';
+        clearTimeout(sourceTagTimer);
+        sourceTagTimer = setTimeout(() => {
+          afFieldSourceToastTag.style.display = 'none';
+        }, 1600);
+      }
+    }
+
+    function populateDocumentFields(dataObj, sourceLabel, { animate = false } = {}) {
+      Object.entries(dataObj).forEach(([key, val]) => {
+        if (key === 'employmentType' || key === 'pets' || key === 'evicted') {
+          checkboxGroups[key] = val || null;
+          renderCheckboxGroup(key);
+          return;
+        }
+        const targets = getInputsForSemanticKey(key);
+        if (targets.length === 0) return;
+
+        if (key === 'ssn') {
+          const digits = String(val || '').replace(/\D/g, '').slice(0, 9);
+          rawSsnDigits = digits;
+          targets.forEach((box, idx) => {
+            box.value = digits[idx] ? (idx < 5 ? '•' : digits[idx]) : '';
+            box.dataset.afSource = sourceLabel || '';
+            box.dataset.aiFilled = 'true';
+          });
+          markTargetsSystemWritten(targets);
+          if (animate) flashFieldUpdated(targets, sourceLabel);
+          return;
+        }
+
+        if (key === 'dob' || key === 'moveInDate') {
+          const digits = String(val || '').replace(/\D/g, '').slice(0, 8);
+          targets.forEach((box, idx) => {
+            box.value = digits[idx] || '';
+            box.dataset.afSource = sourceLabel || '';
+            box.dataset.aiFilled = 'true';
+          });
+          markTargetsSystemWritten(targets);
+          if (animate) flashFieldUpdated(targets, sourceLabel);
+          return;
+        }
+
+        const inp = targets[0];
+        inp.value = String(val ?? '');
+        inp.dataset.afSource = sourceLabel || '';
+        inp.dataset.aiFilled = 'true';
+        markTargetsSystemWritten([inp]);
+        if (animate) flashFieldUpdated([inp], sourceLabel);
+      });
+
+      updateFieldCounter();
+    }
+
+    function setSidebarAssistantMode(isFormMode) {
+      if (!standardChatView || !formAssistantView) return;
+      standardChatView.classList.toggle('hidden', isFormMode);
+      standardChatView.classList.toggle('flex', !isFormMode);
+      formAssistantView.classList.toggle('hidden', !isFormMode);
+      formAssistantView.classList.toggle('flex', isFormMode);
+    }
+
+    function toggleAiSidebar(forceOpen) {
+      if (!aiChatSidebar) return;
+      const shouldOpen = typeof forceOpen === 'boolean'
+        ? forceOpen
+        : aiChatSidebar.classList.contains('hidden');
+      aiChatSidebar.classList.toggle('hidden', !shouldOpen);
+      aiChatSidebar.classList.toggle('flex', shouldOpen);
+      updateCanvasVisibleCentering();
+    }
+
+    function streamHtmlWords(containerEl, htmlOrNode, onComplete, scrollParent) {
+      if (!containerEl) return;
+      if (htmlOrNode instanceof Node) {
+        containerEl.appendChild(htmlOrNode);
+        if (scrollParent) scrollParent.scrollTop = scrollParent.scrollHeight;
+        if (typeof onComplete === 'function') onComplete();
         return;
       }
 
-      const emptyCount = issueItems.filter(i => i.type === 'empty').length;
-      const diffCount = issueItems.filter(i => i.type === 'id-hint').length;
-      const headlineParts = [];
-      if (emptyCount > 0) headlineParts.push(`${emptyCount} empty ${emptyCount === 1 ? 'field' : 'fields'}`);
-      if (diffCount > 0) headlineParts.push(`${diffCount} ${diffCount === 1 ? 'value differs' : 'values differ'} from your ID`);
+      const temp = document.createElement('div');
+      temp.innerHTML = String(htmlOrNode || '');
+      if (temp.querySelector('ul, table, button, input')) {
+        containerEl.innerHTML = temp.innerHTML;
+        if (scrollParent) scrollParent.scrollTop = scrollParent.scrollHeight;
+        if (typeof onComplete === 'function') onComplete();
+        return;
+      }
 
-      const rowsHtml = issueItems.map((item, idx) => `
-        <button type="button" data-presign-idx="${idx}" class="presign-issue-btn w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[9px] border border-[#e2e5ec] hover:border-[#4f5bd5] bg-[#f8f9fb] hover:bg-white text-left text-[12px] transition-colors cursor-pointer">
-          <span class="font-medium text-[#18191c] truncate">${item.label}</span>
-          <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">Go to field →</span>
-        </button>
-      `).join('');
+      const plainWords = (temp.textContent || '').trim().split(/\s+/).filter(Boolean);
+      if (plainWords.length <= 1) {
+        containerEl.innerHTML = temp.innerHTML;
+        if (scrollParent) scrollParent.scrollTop = scrollParent.scrollHeight;
+        if (typeof onComplete === 'function') onComplete();
+        return;
+      }
 
-      ws.innerHTML = `
-        <div class="rounded-[14px] border border-[#f59e0b]/55 bg-white p-3.5 shadow-xs flex flex-col gap-2.5">
-          <div class="text-[13px] font-semibold text-[#18191c] leading-[1.4]">
-            Before you sign: ${headlineParts.join(', ')}
-          </div>
-          <div class="flex flex-col gap-1.5">${rowsHtml}</div>
-          <div class="flex items-center gap-2 pt-0.5">
-            <button type="button" id="recheckBeforeSignBtn" class="flex-1 h-8 px-3 rounded-[9px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer">
-              Re-check &amp; continue
-            </button>
-            <button type="button" id="proceedToSignAnywayBtn" class="h-8 px-3 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#f6f7f9] text-[#68707e] text-[12px] font-medium cursor-pointer">
-              Sign anyway
-            </button>
-          </div>
-        </div>
-      `;
-
-      ws.querySelectorAll('.presign-issue-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const item = issueItems[Number(btn.dataset.presignIdx)];
-          if (item?.targetEl) {
-            focusAndPulseDocumentTargets([item.targetEl]);
-            item.targetEl.focus();
-          }
-        });
-      });
-
-      document.getElementById('recheckBeforeSignBtn')?.addEventListener('click', () => {
-        runPreSignCheckAndRender();
-      });
-
-      document.getElementById('proceedToSignAnywayBtn')?.addEventListener('click', () => {
-        renderSignHandoffWorkspace();
-      });
-
-      scrollActiveWorkspaceIntoView();
+      containerEl.innerHTML = '';
+      let idx = 0;
+      const step = () => {
+        if (idx >= plainWords.length) {
+          containerEl.innerHTML = temp.innerHTML;
+          if (scrollParent) scrollParent.scrollTop = scrollParent.scrollHeight;
+          if (typeof onComplete === 'function') onComplete();
+          return;
+        }
+        const span = document.createElement('span');
+        span.className = 'ai-word-token';
+        span.textContent = (idx > 0 ? ' ' : '') + plainWords[idx];
+        containerEl.appendChild(span);
+        idx += 1;
+        if (scrollParent) scrollParent.scrollTop = scrollParent.scrollHeight;
+        setTimeout(step, 18);
+      };
+      step();
     }
 
-    // STEP 4 HAND-OFF TO SIGN
-    function getFormattedTodayMmDdYyyy() {
-      const now = new Date();
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const dd = String(now.getDate()).padStart(2, '0');
-      const yyyy = now.getFullYear();
-      return `${mm}/${dd}/${yyyy}`;
+    function appendAssistantBubble(role, content, { onComplete } = {}) {
+      if (!formAssistantMessages) return;
+      const bubble = document.createElement('div');
+      if (role === 'user') {
+        bubble.className = 'self-end bg-[#f2f3f5] text-[#18191c] px-3 py-2 rounded-[13px] max-w-[85%] leading-snug text-[12.5px]';
+        bubble.textContent = String(content || '');
+        formAssistantMessages.appendChild(bubble);
+        formAssistantMessages.scrollTop = formAssistantMessages.scrollHeight;
+        if (typeof onComplete === 'function') onComplete();
+      } else {
+        bubble.className = 'self-start w-full min-w-0';
+        formAssistantMessages.appendChild(bubble);
+        streamHtmlWords(bubble, content, onComplete, formAssistantMessages);
+      }
     }
 
-    function getFormattedTodayShortText() {
-      const now = new Date();
-      return now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    function focusAndPulseDocumentTargets(targets) {
+      documentSheet.querySelectorAll('.af-field-active-pulse').forEach(el => {
+        el.classList.remove('af-field-active-pulse');
+      });
+      const valid = (targets || []).filter(Boolean);
+      valid.forEach(el => el.classList.add('af-field-active-pulse'));
+      if (valid[0]) {
+        valid[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }
     }
 
-    function snapshotFieldValuesAtSigning() {
+    function highlightPreviewFieldsForKeys(keys) {
+      clearPreviewFieldHighlights();
+      (keys || []).forEach(k => {
+        getInputsForSemanticKey(k).forEach(el => el.classList.add('af-field-preview-hover'));
+      });
+    }
+
+    function clearPreviewFieldHighlights() {
+      documentSheet.querySelectorAll('.af-field-preview-hover, .af-field-active-pulse').forEach(el => {
+        el.classList.remove('af-field-preview-hover', 'af-field-active-pulse');
+      });
+    }
+
+    function syncSpecialHighlights() {
       allDocInputs.forEach(inp => {
-        const semKey = getSemanticKeyForInput(inp);
-        if (semKey === 'ssn') {
-          inp.dataset.signedSnapshotVal = rawSsnDigits;
-        } else if (semKey === 'dob' || semKey === 'moveInDate') {
-          const boxes = getInputsForSemanticKey(semKey);
-          inp.dataset.signedSnapshotVal = boxes.map(b => b.value.trim()).join('');
-        } else {
-          inp.dataset.signedSnapshotVal = inp.value.trim();
+        const isUnc = showUncertainOverlay && inp.dataset.uncertain === 'true';
+        inp.classList.toggle('af-field-uncertain', isUnc);
+        if (!isUnc && inp.value.trim().length > 0 && inp.dataset.naOptional !== 'true') {
+          inp.classList.add('af-field-filled');
         }
       });
     }
@@ -4782,10 +3068,7 @@
       const ws = ensureWorkspaceContainer();
       ws.dataset.cardTitle = 'Sign & date';
       ws.dataset.cardProgress = '';
-      const activeDocInputs = allDocInputs.filter(inp => inp.dataset.naOptional !== 'true');
-      const totalCount = activeDocInputs.length + allDocCheckboxes.length;
-      const filledCount = activeDocInputs.filter(inp => inp.value.trim().length > 0).length
-        + allDocCheckboxes.filter(cb => cb.getAttribute('data-checked') === 'true').length;
+      const { filled: filledCount, total: totalCount } = getCanonicalFieldCounts();
 
       const sigTargets = [
         ...getInputsForSemanticKey('signature'),
@@ -4942,35 +3225,34 @@
           totalDiscrepanciesCount = pendingConflictsQueue.length;
 
           const resStatus = updateFieldCounter();
-          const activeDocInputs = allDocInputs.filter(inp => inp.dataset.naOptional !== 'true');
-          const totalCount = activeDocInputs.length + allDocCheckboxes.length;
-          const filledCount = activeDocInputs.filter(inp => inp.value.trim().length > 0).length
-            + allDocCheckboxes.filter(cb => cb.getAttribute('data-checked') === 'true').length;
+          const { filled: filledCount, total: totalCount } = getCanonicalFieldCounts();
 
-          const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)'));
+          const textInputs = Array.from(documentSheet.querySelectorAll('input:not(.doc-char-box)')).filter(
+            el => !el.closest('#officeUseBox') && !el.closest('#docSignatureOverlay') && el.type !== 'range'
+          );
           pendingUncertainQueue = [
             {
               id: 0,
-              inputEl: textInputs[7],
+              inputEl: textInputs[3],
               label: 'Current street address',
               sourceLabel: 'Drivers_License_Alex_Mercer.pdf',
-              value: textInputs[7]?.value || '742 NW Everett Street, Unit 4B',
+              value: textInputs[3]?.value || '742 NW Everett Street, Unit 4B',
               reason: 'Low OCR confidence on unit number from scan.'
             },
             {
               id: 1,
-              inputEl: textInputs[11],
+              inputEl: textInputs[7],
               label: 'Previous address (Row 1)',
               sourceLabel: 'Previous_Lease_Agreement.pdf',
-              value: textInputs[11]?.value || '1180 SW 10th Ave, Apt 204',
+              value: textInputs[7]?.value || '1180 SW 10th Ave, Apt 204',
               reason: 'Lease end date (12/2026) overlaps with current residence.'
             },
             {
               id: 2,
-              inputEl: textInputs[29],
+              inputEl: textInputs[25],
               label: 'Supervisor phone',
               sourceLabel: 'Employment_Verification_2026.pdf',
-              value: textInputs[29]?.value || '(503) 555-0174',
+              value: textInputs[25]?.value || '(503) 555-0174',
               reason: 'Faint print on direct extension line in employer letter.'
             }
           ].filter(item => item.inputEl && item.inputEl.value.trim().length > 0);
@@ -5031,6 +3313,8 @@
 
     document.getElementById('resetFormModeBtn').addEventListener('click', () => {
       rawSsnDigits = '';
+      usedSourceContentHashes.clear();
+      userConfirmedFieldKeys.clear();
       unresolvedIdHintsMap.clear();
       clearedFieldRestoreMap.clear();
       postCompletionEditsMap.clear();
@@ -5048,10 +3332,13 @@
         markTargetsSystemWritten([inp]);
       });
       allDocCheckboxes.forEach(cb => {
-        cb.setAttribute('data-checked', 'false');
-        cb.innerHTML = '';
-      });
-      trustedUserEditTracker.clear();
+      cb.setAttribute('data-checked', 'false');
+    });
+    checkboxGroups.employmentType = null;
+    checkboxGroups.pets = null;
+    checkboxGroups.evicted = null;
+    checkboxGroupsMeta.forEach(g => renderCheckboxGroup(g.key));
+    trustedUserEditTracker.clear();
       deferredRecheckQueue = [];
       pendingNewDataTriggers = [];
       isRecheckRunning = false;
@@ -5121,24 +3408,143 @@
 
     function extractFormDataFromChatMessage(text) {
       const extracted = {};
-      const zipMatch = text.match(/\bzip(?:\s+code)?(?:\s+is|\s*[:=])?\s*(\d{5})\b/i);
+      const nameMatch = text.match(/(?:my\s+name\s+is|full\s+name\s*[:=\-])\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/i);
+      if (nameMatch) extracted.fullName = nameMatch[1].trim();
+
+      const addrMatch = text.match(/(?:address\s*(?:is|:|\-)\s*)(\d+\s+[A-Za-z0-9\s.,#-]+?)(?=(?:\s*(?:,|\n|zip|city|state|phone|email|income|$)))/i);
+      if (addrMatch) extracted.address = addrMatch[1].trim();
+
+      const cityMatch = text.match(/\bcity\s*(?:is|:|\-)\s*([A-Za-z\s]+?)(?=(?:\s*(?:,|\n|state|zip|phone|email|$)))/i);
+      if (cityMatch) extracted.city = cityMatch[1].trim();
+
+      const stateMatch = text.match(/\bstate\s*(?:is|:|\-)\s*([A-Z]{2})\b/i);
+      if (stateMatch) extracted.state = stateMatch[1].toUpperCase();
+
+      const zipMatch = text.match(/\bzip(?:\s+code)?(?:\s+is|\s*[:=\-])?\s*(\d{5})\b/i);
       if (zipMatch) extracted.zip = zipMatch[1];
 
-      const phoneMatch = text.match(/\bphone(?:\s+number)?(?:\s+is|\s*[:=])?\s*(\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/i);
+      const phoneMatch = text.match(/\bphone(?:\s+number)?(?:\s+is|\s*[:=\-])?\s*(\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/i);
       if (phoneMatch) extracted.phone = phoneMatch[1];
 
       const emailMatch = text.match(/\b([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/);
       if (emailMatch) extracted.email = emailMatch[1];
 
-      const incomeMatch = text.match(/\bincome(?:\s+is|\s*[:=])?\s*\$?([\d,]+(?:\.\d{1,2})?)/i);
+      const employerMatch = text.match(/\bemployer\s*(?:is|:|\-)\s*([A-Za-z0-9\s.,&'-]+?)(?=(?:\s*(?:,|\n|position|income|phone|$)))/i);
+      if (employerMatch) extracted.employer = employerMatch[1].trim();
+
+      const incomeMatch = text.match(/\bincome(?:\s+is|\s*[:=\-])?\s*\$?([\d,]+(?:\.\d{1,2})?)/i);
       if (incomeMatch) extracted.income = incomeMatch[1];
 
+      const occupantsMatch = text.match(/\boccupants?\s*(?:is|are|:|\-)\s*(\d+)\b/i);
+      if (occupantsMatch) extracted.occupants = occupantsMatch[1];
+
       const petsNoMatch = text.match(/\b(?:no\s+pets|don'?t\s+have\s+(?:any\s+)?pets)\b/i);
-      const petsYesMatch = text.match(/\b(?:i\s+have\s+(?:a\s+)?(?:dog|cat|pet)|pets?\s*[:=]?\s*yes)\b/i);
+      const petsYesMatch = text.match(/\b(?:i\s+have\s+(?:a\s+)?(?:dog|cat|pet)|pets?\s*[:=\-]?\s*yes)\b/i);
       if (petsNoMatch) extracted.pets = 'No';
       else if (petsYesMatch) extracted.pets = 'Yes';
 
       return extracted;
+    }
+
+    function applyChatExtractedFields(parsedData) {
+      const todayBadge = getFormattedTodayShortText();
+      let newCount = 0;
+      let matchCount = 0;
+      let conflictCount = 0;
+      const directFillData = {};
+
+      Object.entries(parsedData).forEach(([key, incomingVal]) => {
+        if (key === 'employmentType' || key === 'pets' || key === 'evicted') {
+          const cbGroupIdx = key === 'employmentType' ? [0, 5] : key === 'pets' ? [5, 7] : [7, 9];
+          const groupCbs = allDocCheckboxes.slice(cbGroupIdx[0], cbGroupIdx[1]);
+          const checkedCb = groupCbs.find(cb => cb.getAttribute('data-checked') === 'true');
+          const currentChoice = checkedCb ? checkedCb.parentElement?.textContent?.trim() : '';
+          if (!currentChoice) {
+            directFillData[key] = incomingVal;
+            newCount += 1;
+            const qIdx = pendingQuestionsQueue.findIndex(q => q.key === key);
+            if (qIdx !== -1) {
+              const [resolvedQ] = pendingQuestionsQueue.splice(qIdx, 1);
+              resolvedQuestionsHistory.push({
+                ...resolvedQ,
+                answerDisplay: incomingVal,
+                shortLabel: key === 'pets' ? `Pets: ${incomingVal}` : incomingVal
+              });
+            }
+          } else if (normalizeForSemanticComparison(key, currentChoice) === normalizeForSemanticComparison(key, incomingVal)) {
+            matchCount += 1;
+          } else {
+            conflictCount += 1;
+          }
+          return;
+        }
+
+        const targets = getInputsForSemanticKey(key);
+        if (targets.length === 0) return;
+        const existingVal = key === 'ssn'
+          ? rawSsnDigits
+          : targets.map(i => i.value.trim()).join('');
+        const existingSource = targets[0]?.dataset.afSource || 'Current in form';
+        const isConfirmed = userConfirmedFieldKeys.has(key);
+
+        if (!existingVal && !isConfirmed) {
+          directFillData[key] = incomingVal;
+          newCount += 1;
+          return;
+        }
+
+        const normExisting = normalizeForSemanticComparison(key, existingVal);
+        const normIncoming = normalizeForSemanticComparison(key, incomingVal);
+
+        if (normExisting === normIncoming && !isConfirmed) {
+          matchCount += 1;
+          return;
+        }
+
+        conflictCount += 1;
+        pendingConflictsQueue.push({
+          id: `chat-${key}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          key,
+          label: semanticFieldLabels[key] || key,
+          existingVal: key === 'dob' || key === 'moveInDate' ? formatDobDigits(existingVal) : (existingVal || '(empty)'),
+          existingSource,
+          existingDate: 'current',
+          incomingVal: key === 'dob' || key === 'moveInDate' ? formatDobDigits(incomingVal) : incomingVal,
+          incomingSource: 'Entered in chat',
+          incomingDate: todayBadge,
+          recommendedChoice: isConfirmed ? 'existing' : 'incoming',
+          reason: isConfirmed
+            ? 'You already confirmed the current value for this field.'
+            : 'Entered directly in chat.'
+        });
+        totalDiscrepanciesCount = resolvedConflictsHistory.length + pendingConflictsQueue.length;
+      });
+
+      if (Object.keys(directFillData).length > 0) {
+        populateDocumentFields(directFillData, 'Entered in chat', { animate: true });
+      }
+      updateFieldCounter();
+
+      const totalFound = newCount + matchCount + conflictCount;
+      const lines = [];
+      if (newCount > 0) lines.push(`<li><strong>${newCount}</strong> new — filled</li>`);
+      if (matchCount > 0) lines.push(`<li><strong>${matchCount}</strong> match</li>`);
+      if (conflictCount > 0) lines.push(`<li><strong>${conflictCount}</strong> ${conflictCount === 1 ? 'conflict' : 'conflicts'} — added to review</li>`);
+
+      const summaryHtml = lines.length > 0
+        ? `
+          <div class="text-[12.5px] text-[#18191c] leading-[1.45]">
+            <div>From your message: found <strong>${totalFound}</strong> ${totalFound === 1 ? 'field' : 'fields'}.</div>
+            <ul class="list-disc pl-4 mt-1 space-y-0.5 text-[#363a43]">${lines.join('')}</ul>
+          </div>
+        `
+        : `<div class="text-[12.5px] text-[#18191c] leading-[1.45]">From your message: found <strong>${totalFound}</strong> ${totalFound === 1 ? 'field' : 'fields'} — all match current values.</div>`;
+
+      appendAssistantBubble('ai', summaryHtml, {
+        onComplete: () => {
+          resumeActiveFlow();
+        }
+      });
     }
 
     function enqueueNewDataRecheck(payload) {
@@ -5359,22 +3765,12 @@
 
       function renderNextRecheckItem() {
         if (recheckIndex >= totalRecheck) {
-          const recheckWs = document.getElementById('activeStepWorkspaceCard');
-          if (recheckWs) {
-            recheckWs.remove();
-          }
           finishNewDataRecheck(effectiveNextStep);
           return;
         }
 
         const item = recheckItems[recheckIndex];
         const stepPos = recheckIndex + 1;
-
-        if (thinStepProgressWrapper && thinStepProgressText) {
-          thinStepProgressWrapper.classList.remove('hidden');
-          thinStepProgressText.textContent = `Checking new data (${stepPos} of ${totalRecheck})`;
-        }
-
         const ws = ensureWorkspaceContainer();
 
         if (item.kind === 'discrepancy') {
@@ -5424,6 +3820,7 @@
 
           document.getElementById('recheckRecChoiceBtn')?.addEventListener('click', () => {
             populateDocumentFields({ [item.key]: recOpt.rawVal }, recOpt.source, { animate: true });
+            userConfirmedFieldKeys.add(item.key);
             unresolvedIdHintsMap.delete(item.key);
             hideInlineFieldHint();
             recheckIndex += 1;
@@ -5432,6 +3829,7 @@
 
           document.getElementById('recheckAltChoiceBtn')?.addEventListener('click', () => {
             populateDocumentFields({ [item.key]: altOpt.rawVal }, altOpt.source, { animate: true });
+            userConfirmedFieldKeys.add(item.key);
             unresolvedIdHintsMap.delete(item.key);
             hideInlineFieldHint();
             recheckIndex += 1;
@@ -5542,6 +3940,11 @@
 
           document.getElementById('recheckVerifyConfirmBtn')?.addEventListener('click', () => {
             delete item.inputEl.dataset.uncertain;
+            item.inputEl.classList.remove('af-field-uncertain', 'af-field-ai-filled', 'af-field-active-pulse');
+            const vKey = getSemanticKeyForInput(item.inputEl);
+            if (vKey) userConfirmedFieldKeys.add(vKey);
+            updateFieldCounter();
+            item.inputEl.classList.add('af-field-filled');
             flashFieldUpdated([item.inputEl], item.sourceLabel);
             recheckIndex += 1;
             renderNextRecheckItem();
@@ -5575,9 +3978,14 @@
           document.getElementById('recheckVerifySaveBtn')?.addEventListener('click', () => {
             const val = document.getElementById('recheckVerifyEditInput')?.value.trim() || '';
             delete item.inputEl.dataset.uncertain;
+            item.inputEl.classList.remove('af-field-uncertain', 'af-field-ai-filled', 'af-field-active-pulse');
+            const vKey = getSemanticKeyForInput(item.inputEl);
+            if (vKey) userConfirmedFieldKeys.add(vKey);
             item.inputEl.value = val;
             item.inputEl.dataset.afSource = 'Edited by you';
             updateFieldCounter();
+            item.inputEl.classList.add('af-field-filled');
+            flashFieldUpdated([item.inputEl], 'Edited by you');
             recheckIndex += 1;
             renderNextRecheckItem();
           });
@@ -5595,54 +4003,41 @@
       formAssistantInput.value = '';
       formAssistantInput.dispatchEvent(new Event('input'));
 
-      const parsedData = isPrefillExecuted ? extractFormDataFromChatMessage(raw) : {};
-      if (isPrefillExecuted && Object.keys(parsedData).length > 0) {
-        enqueueNewDataRecheck({
-          sourceLabel: 'Chat message',
-          displaySource: 'Chat',
-          dataObj: parsedData,
-          userBubbleText: raw,
-          isUserTyped: true
-        });
+      pauseCurrentActiveStepCard();
+      appendAssistantBubble('user', raw);
+
+      const parsedData = extractFormDataFromChatMessage(raw);
+      if (Object.keys(parsedData).length > 0) {
+        applyChatExtractedFields(parsedData);
         return;
       }
 
-      appendAssistantBubble('user', raw);
-
       setTimeout(() => {
-        const stepLabels = {
-          discrepancies: 'Review discrepancies',
-          verify: 'Verify values',
-          questions: 'Answer questions',
-          sign: 'Sign & date'
-        };
-        const continueBtnHtml = activeWorkflowStep && stepLabels[activeWorkflowStep]
-          ? `
-            <button type="button" class="continue-pending-step-btn mt-2 h-8 px-3 rounded-[9px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer">
-              <span>Continue: ${stepLabels[activeWorkflowStep]}</span>
-              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-            </button>
-          `
-          : '';
+        const isQuestion = raw.includes('?') || /^(what|why|how|when|where|who|can|do|does|is|are|should)\b/i.test(raw);
+        let answerText = `Got it — noted "${raw}". Your current progress is saved.`;
+        if (isQuestion) {
+          if (/fee|cost|price|\$45/i.test(raw)) {
+            answerText = 'There is a non-refundable $45 screening fee due when you submit the application.';
+          } else if (/occupant|adult|co-applicant|separate/i.test(raw)) {
+            answerText = 'Each adult (18+) who will live in the unit must submit a separate application.';
+          } else if (/residence|3 years|history/i.test(raw)) {
+            answerText = 'Row 1 already covers 3.5 years (05/2023–12/2026), so the extra residence rows are optional.';
+          } else if (/pet|dog|cat/i.test(raw)) {
+            answerText = 'If you have pets, select Yes in Section 4 and specify the pet type and weight.';
+          } else {
+            answerText = `Based on Form RA-12, all required applicant fields are highlighted on the sheet and will be verified before signing.`;
+          }
+        }
 
         appendAssistantBubble(
           'ai',
-          `
-          <div class="flex flex-col items-start">
-            <div>Got it — noted "${raw}". Your current progress is saved.</div>
-            ${continueBtnHtml}
-          </div>
-          `
-        );
-        lucide.createIcons();
-
-        formAssistantMessages.querySelectorAll('.continue-pending-step-btn').forEach(btn => {
-          btn.addEventListener('click', () => {
-            if (activeWorkflowStep) {
-              activateWorkflowStep(activeWorkflowStep);
+          `<div class="text-[12.5px] text-[#18191c] leading-[1.45]">${answerText}</div>`,
+          {
+            onComplete: () => {
+              resumeActiveFlow();
             }
-          });
-        });
+          }
+        );
       }, 200);
     }
 
@@ -5654,8 +4049,708 @@
       }
     });
 
-    // Initialize exact pre-fill count label on load
+    function hideFormatTooltip() {
+      if (afFormatBadge) afFormatBadge.style.display = 'none';
+    }
+
+    function hideInlineFieldHint() {
+      if (afInlineFieldHint) afInlineFieldHint.style.display = 'none';
+    }
+
+    function getFormattedTodayMmDdYyyy() {
+      const d = new Date();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${mm}-${dd}-${d.getFullYear()}`;
+    }
+
+    function getFormattedTodayShortText() {
+      return new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+
+    function snapshotFieldValuesAtSigning() {
+      allDocInputs.forEach(inp => {
+        inp.dataset.signedSnapshotVal = inp.value;
+      });
+    }
+
+    function getPrefillReadyFieldCount() {
+      const keys = new Set();
+      const enabledKeys = prefillSourcesList
+        ? Array.from(prefillSourcesList.querySelectorAll('.prefill-source-row[data-enabled="true"]')).map(r => r.dataset.sourceKey)
+        : ['profile', 'license', 'lease', 'employment'];
+
+      if (enabledKeys.includes('profile')) {
+        const p = vaultProfilesCatalog[selectedRecipientKey]?.data || vaultProfilesCatalog.personal.data;
+        Object.keys(p).forEach(k => {
+          if (!['employmentType', 'pets', 'evicted', 'moveInDate'].includes(k)) keys.add(k);
+        });
+      }
+      if (enabledKeys.includes('license')) {
+        Object.keys(recentDonorCatalog.license.data).forEach(k => keys.add(k));
+      }
+      if (enabledKeys.includes('lease')) {
+        Object.keys(recentDonorCatalog.lease.data).forEach(k => keys.add(k));
+      }
+      if (enabledKeys.includes('employment')) {
+        Object.keys(recentDonorCatalog.employment.data).forEach(k => {
+          if (k !== 'employmentType') keys.add(k);
+        });
+      }
+      return keys.size;
+    }
+
+    function updateConfirmPrefillButtonLabel() {
+      const count = getPrefillReadyFieldCount();
+      if (confirmBatchPrefillLabel) {
+        confirmBatchPrefillLabel.textContent = `Fill · ${count} fields`;
+      }
+      if (onboardingTooltipTitle) {
+        onboardingTooltipTitle.textContent = `${count} fields ready to auto-fill`;
+      }
+    }
+
+    function ensureWorkspaceContainer() {
+      let ws = document.getElementById('activeStepWorkspace');
+      if (!ws) {
+        ws = document.createElement('div');
+        ws.id = 'activeStepWorkspace';
+        ws.className = 'w-full min-w-0 flex flex-col gap-2';
+        formAssistantMessages.appendChild(ws);
+      }
+      return ws;
+    }
+
+    function scrollActiveWorkspaceIntoView() {
+      if (!formAssistantMessages) return;
+      requestAnimationFrame(() => {
+        formAssistantMessages.scrollTop = formAssistantMessages.scrollHeight;
+      });
+    }
+
+    function pauseCurrentActiveStepCard() {
+      const ws = document.getElementById('activeStepWorkspace');
+      if (!ws || !ws.innerHTML.trim()) return;
+      const title = ws.dataset.cardTitle || 'Current step';
+      const pill = document.createElement('div');
+      pill.className = 'px-3 py-1.5 rounded-[9px] bg-[#f6f7f9] border border-[#e2e5ec] text-[11.5px] font-medium text-[#68707e] flex items-center justify-between';
+      pill.innerHTML = `<span class="truncate">${title} · continued below</span><span class="text-[10.5px] text-[#868e9c] shrink-0">Paused</span>`;
+      ws.replaceWith(pill);
+    }
+
+    function collapseCompletedStepInChat(stepId, summaryText) {
+      stepCompletionSummary[stepId] = summaryText;
+      const ws = document.getElementById('activeStepWorkspace');
+      const row = document.createElement('div');
+      row.className = 'px-3 py-2 rounded-[10px] bg-[#ecfdf5]/70 border border-[#10b981]/30 text-[12px] font-medium text-[#065f46] flex items-center gap-2';
+      row.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-[#059669] shrink-0"></i><span class="truncate">${summaryText}</span>`;
+      if (ws) {
+        ws.replaceWith(row);
+      } else if (formAssistantMessages) {
+        formAssistantMessages.appendChild(row);
+      }
+      lucide.createIcons();
+    }
+
+    function getFirstUnfinishedStepId() {
+      if (pendingConflictsQueue.length > 0) return 'discrepancies';
+      if (pendingUncertainQueue.length > 0) return 'verify';
+      if (pendingQuestionsQueue.length > 0) return 'questions';
+      return 'sign';
+    }
+
+    function updateThinStepProgressLine() {
+      if (!thinStepProgressWrapper || !isPrefillExecuted) return;
+      thinStepProgressWrapper.classList.remove('hidden');
+
+      const stepsMeta = [
+        { id: 'discrepancies', label: 'Review discrepancies', count: pendingConflictsQueue.length, done: Boolean(stepCompletionSummary.discrepancies) },
+        { id: 'verify', label: 'Verify values', count: pendingUncertainQueue.length, done: Boolean(stepCompletionSummary.verify) },
+        { id: 'questions', label: 'Answer questions', count: pendingQuestionsQueue.length, done: Boolean(stepCompletionSummary.questions) },
+        { id: 'sign', label: 'Sign & date', count: stepCompletionSummary.sign ? 0 : 1, done: Boolean(stepCompletionSummary.sign) }
+      ];
+
+      const activeIdx = stepsMeta.findIndex(s => s.id === activeWorkflowStep);
+      if (activeIdx === -1) {
+        if (thinStepProgressText) thinStepProgressText.textContent = 'All steps done · Ready to download';
+      } else {
+        const cur = stepsMeta[activeIdx];
+        if (thinStepProgressText) {
+          thinStepProgressText.textContent = `Step ${activeIdx + 1} of ${stepsMeta.length} · ${cur.label}`;
+        }
+      }
+
+      if (expandedStepsPopover) {
+        expandedStepsPopover.innerHTML = stepsMeta.map((s, idx) => {
+          const isCur = s.id === activeWorkflowStep;
+          return `
+            <button type="button" data-step-jump="${s.id}" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] ${isCur ? 'bg-[#4f5bd5]/10 text-[#18191c] font-semibold' : 'text-[#4a4f5a] hover:bg-[#f6f7f9]'} cursor-pointer text-left">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${s.done ? 'bg-[#10b981] text-white' : isCur ? 'bg-[#4f5bd5] text-white' : 'bg-[#e2e5ec] text-[#68707e]'}">${s.done ? '✓' : idx + 1}</span>
+                <span class="truncate">${s.label}</span>
+              </div>
+              <span class="min-w-[18px] text-center text-[11px] font-semibold ${isCur ? 'px-1.5 py-0.5 rounded-full bg-[#4f5bd5] text-white' : 'text-[#68707e]'}">${s.done ? '' : s.count}</span>
+            </button>
+          `;
+        }).join('');
+
+        expandedStepsPopover.querySelectorAll('[data-step-jump]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            expandedStepsPopover.classList.add('hidden');
+            expandedStepsPopover.classList.remove('flex');
+            activateWorkflowStep(btn.dataset.stepJump);
+          });
+        });
+      }
+    }
+
+    function renderDiscrepancyStepWorkspace() {
+      if (pendingConflictsQueue.length === 0) {
+        const resolvedCount = resolvedConflictsHistory.length;
+        collapseCompletedStepInChat('discrepancies', resolvedCount > 0 ? `Discrepancies · ${resolvedCount} resolved` : 'Discrepancies · none found');
+        activateWorkflowStep(getFirstUnfinishedStepId());
+        return;
+      }
+
+      const currentItem = pendingConflictsQueue[0];
+      const pos = resolvedConflictsHistory.length + 1;
+      const total = resolvedConflictsHistory.length + pendingConflictsQueue.length;
+      const ws = ensureWorkspaceContainer();
+      ws.dataset.cardTitle = `Discrepancy · ${currentItem.label}`;
+      focusAndPulseDocumentTargets(getInputsForSemanticKey(currentItem.key));
+
+      const recOpt = currentItem.recommendedChoice === 'incoming'
+        ? { val: currentItem.incomingVal, source: `${currentItem.incomingSource} · ${currentItem.incomingDate}` }
+        : { val: currentItem.existingVal, source: `${currentItem.existingSource} · ${currentItem.existingDate}` };
+      const altOpt = currentItem.recommendedChoice === 'incoming'
+        ? { val: currentItem.existingVal, source: `${currentItem.existingSource} · ${currentItem.existingDate}` }
+        : { val: currentItem.incomingVal, source: `${currentItem.incomingSource} · ${currentItem.incomingDate}` };
+
+      ws.innerHTML = `
+        <div class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentItem.label}</span>
+            <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">Discrepancy ${pos} of ${total}</span>
+          </div>
+
+          <div class="w-full min-w-0 px-3 py-2 rounded-[10px] border-2 border-[#4f5bd5] bg-[#4f5bd5]/[0.05]">
+            <div class="flex items-center justify-between gap-1.5 mb-0.5 min-w-0">
+              <span class="text-[10.5px] font-medium text-[#4f5bd5] truncate min-w-0">${recOpt.source}</span>
+              <span class="px-1.5 py-0.5 rounded-[5px] bg-[#4f5bd5] text-white text-[9.5px] font-semibold shrink-0">Recommended</span>
+            </div>
+            <div class="text-[13px] font-semibold text-[#18191c] break-words">${recOpt.val}</div>
+          </div>
+
+          <button type="button" id="activeDiscrepancyAltBtn" class="group w-full min-w-0 text-left px-3 py-2 rounded-[10px] border border-[#e2e5ec] hover:border-[#4f5bd5]/60 bg-[#f8f9fb] hover:bg-white transition-all cursor-pointer">
+            <div class="flex items-center justify-between gap-1.5 mb-0.5 min-w-0">
+              <span class="text-[10.5px] text-[#68707e] truncate min-w-0">${altOpt.source}</span>
+              <span class="text-[10px] font-semibold text-[#4f5bd5] opacity-80 group-hover:opacity-100 shrink-0">Use instead</span>
+            </div>
+            <div class="text-[12.5px] font-medium text-[#363a43] break-words">${altOpt.val}</div>
+          </button>
+
+          <div class="text-[11px] text-[#68707e] leading-[1.35] break-words">${currentItem.reason}</div>
+
+          <button type="button" id="activeDiscrepancyRecBtn" class="w-full min-w-0 h-9 px-3 rounded-[10px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs">
+            <span class="truncate">Use recommended (${recOpt.val})</span>
+          </button>
+        </div>
+      `;
+
+      const resolveChoice = (chosenVal, chosenSource) => {
+        populateDocumentFields({ [currentItem.key]: chosenVal }, chosenSource, { animate: true });
+        userConfirmedFieldKeys.add(currentItem.key);
+        pendingConflictsQueue.shift();
+        resolvedConflictsHistory.push({ ...currentItem, chosenVal });
+
+        const resolvedLine = document.createElement('div');
+        resolvedLine.className = 'px-3 py-1.5 rounded-[9px] bg-[#f8f9fb] border border-[#e2e5ec] text-[12px] font-medium text-[#18191c] flex items-center justify-between';
+        resolvedLine.innerHTML = `<span class="truncate">${currentItem.label} → <strong>${chosenVal}</strong></span><span class="text-[#059669] font-bold shrink-0">✓</span>`;
+        ws.before(resolvedLine);
+
+        renderDiscrepancyStepWorkspace();
+      };
+
+      document.getElementById('activeDiscrepancyRecBtn')?.addEventListener('click', () => {
+        resolveChoice(recOpt.val, recOpt.source);
+      });
+      document.getElementById('activeDiscrepancyAltBtn')?.addEventListener('click', () => {
+        resolveChoice(altOpt.val, altOpt.source);
+      });
+
+      scrollActiveWorkspaceIntoView();
+    }
+
+    function renderVerifyValuesStepWorkspace() {
+      if (pendingUncertainQueue.length === 0) {
+        showUncertainOverlay = false;
+        syncSpecialHighlights();
+        const checkedCount = resolvedUncertainHistory.length;
+        collapseCompletedStepInChat('verify', checkedCount > 0 ? `Values verified · ${checkedCount} checked` : 'Values verified');
+        activateWorkflowStep(getFirstUnfinishedStepId());
+        return;
+      }
+
+      showUncertainOverlay = true;
+      syncSpecialHighlights();
+      const currentItem = pendingUncertainQueue[0];
+      const pos = resolvedUncertainHistory.length + 1;
+      const total = resolvedUncertainHistory.length + pendingUncertainQueue.length;
+      const ws = ensureWorkspaceContainer();
+      ws.dataset.cardTitle = `Verify · ${currentItem.label}`;
+      focusAndPulseDocumentTargets([currentItem.inputEl]);
+
+      ws.innerHTML = `
+        <div class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentItem.label}</span>
+            <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">${pos} of ${total}</span>
+          </div>
+
+          <div id="stepVerifyReadonly" class="w-full min-w-0 px-3 py-2 rounded-[10px] border border-[#e2e5ec] bg-[#f8f9fb]">
+            <div class="text-[10px] font-semibold text-[#4f5bd5] mb-0.5 truncate">${currentItem.sourceLabel}</div>
+            <div class="text-[12.5px] font-medium text-[#18191c] break-words">${currentItem.value}</div>
+          </div>
+
+          <div id="stepVerifyEditBox" class="hidden w-full min-w-0 flex-col gap-1.5">
+            <input type="text" id="stepVerifyEditInput" value="${currentItem.value.replace(/"/g, '&quot;')}" class="w-full min-w-0 h-8 px-2.5 rounded-[8px] border border-[#4f5bd5] text-[12.5px] text-[#18191c] outline-none bg-white" />
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="stepVerifySaveBtn" class="flex-1 min-w-0 h-8 px-3 rounded-[8px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer truncate">Save &amp; continue</button>
+              <button type="button" id="stepVerifyCancelBtn" class="h-8 px-2.5 rounded-[8px] border border-[#e2e5ec] bg-white text-[12px] text-[#68707e] cursor-pointer shrink-0">Cancel</button>
+            </div>
+          </div>
+
+          <div class="text-[11px] text-[#68707e] leading-[1.35] break-words">${currentItem.reason}</div>
+
+          <div id="stepVerifyActions" class="flex items-center gap-1.5 w-full min-w-0">
+            <button type="button" id="stepVerifyConfirmBtn" class="flex-1 min-w-0 h-8 px-2.5 rounded-[9px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer truncate">
+              Looks right
+            </button>
+            <button type="button" id="stepVerifyEditBtn" class="h-8 px-2.5 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#f6f7f9] text-[#18191c] text-[12px] font-medium transition-colors cursor-pointer shrink-0">
+              Edit
+            </button>
+            <button type="button" id="stepVerifyClearBtn" class="h-8 px-2.5 rounded-[9px] border border-[#e2e5ec] bg-white hover:bg-[#fef2f2] hover:border-[#fecaca] hover:text-[#dc2626] text-[#68707e] text-[12px] font-medium transition-colors cursor-pointer shrink-0">
+              Clear
+            </button>
+          </div>
+        </div>
+      `;
+
+      function completeVerifyItem(outcome, updatedVal) {
+        delete currentItem.inputEl.dataset.uncertain;
+        currentItem.inputEl.classList.remove('af-field-uncertain', 'af-field-ai-filled', 'af-field-active-pulse');
+        const verifiedSemKey = getSemanticKeyForInput(currentItem.inputEl);
+        if (verifiedSemKey && outcome !== 'clear') {
+          userConfirmedFieldKeys.add(verifiedSemKey);
+        }
+        if (outcome === 'clear') {
+          currentItem.inputEl.value = '';
+          delete currentItem.inputEl.dataset.aiFilled;
+          markTargetsSystemWritten([currentItem.inputEl]);
+          updateFieldCounter();
+        } else if (outcome === 'edited') {
+          currentItem.inputEl.value = updatedVal;
+          currentItem.inputEl.dataset.afSource = 'Edited by you';
+          markTargetsSystemWritten([currentItem.inputEl]);
+          updateFieldCounter();
+          currentItem.inputEl.classList.add('af-field-filled');
+          flashFieldUpdated([currentItem.inputEl], 'Edited by you');
+        } else {
+          updateFieldCounter();
+          currentItem.inputEl.classList.add('af-field-filled');
+          flashFieldUpdated([currentItem.inputEl], currentItem.sourceLabel);
+        }
+
+        syncSpecialHighlights();
+        pendingUncertainQueue.shift();
+        resolvedUncertainHistory.push(currentItem);
+        renderVerifyValuesStepWorkspace();
+      }
+
+      document.getElementById('stepVerifyConfirmBtn')?.addEventListener('click', () => completeVerifyItem('confirm'));
+      document.getElementById('stepVerifyClearBtn')?.addEventListener('click', () => completeVerifyItem('clear'));
+      document.getElementById('stepVerifyEditBtn')?.addEventListener('click', () => {
+        document.getElementById('stepVerifyReadonly')?.classList.add('hidden');
+        document.getElementById('stepVerifyActions')?.classList.add('hidden');
+        const eb = document.getElementById('stepVerifyEditBox');
+        eb?.classList.remove('hidden');
+        eb?.classList.add('flex');
+      });
+      document.getElementById('stepVerifyCancelBtn')?.addEventListener('click', () => {
+        document.getElementById('stepVerifyReadonly')?.classList.remove('hidden');
+        document.getElementById('stepVerifyActions')?.classList.remove('hidden');
+        const eb = document.getElementById('stepVerifyEditBox');
+        eb?.classList.add('hidden');
+        eb?.classList.remove('flex');
+      });
+      document.getElementById('stepVerifySaveBtn')?.addEventListener('click', () => {
+        const val = document.getElementById('stepVerifyEditInput')?.value.trim() || '';
+        completeVerifyItem('edited', val);
+      });
+
+      scrollActiveWorkspaceIntoView();
+    }
+
+    function renderQuestionsStepWorkspace() {
+      if (pendingQuestionsQueue.length === 0) {
+        const summaryBits = resolvedQuestionsHistory.map(q => q.shortLabel || q.answerDisplay).filter(Boolean);
+        const suffix = summaryBits.length > 0 ? ` · ${summaryBits.join(' · ')}` : '';
+        collapseCompletedStepInChat('questions', `Questions${suffix}`);
+        activateWorkflowStep(getFirstUnfinishedStepId());
+        return;
+      }
+
+      const currentQ = pendingQuestionsQueue[0];
+      const pos = resolvedQuestionsHistory.length + 1;
+      const total = resolvedQuestionsHistory.length + pendingQuestionsQueue.length;
+      const ws = ensureWorkspaceContainer();
+      ws.dataset.cardTitle = currentQ.title;
+
+      if (currentQ.key === 'moveInDate') {
+        focusAndPulseDocumentTargets(getInputsForSemanticKey('moveInDate'));
+      } else {
+        const gMeta = checkboxGroupsMeta.find(g => g.key === currentQ.key);
+        if (gMeta) {
+          focusAndPulseDocumentTargets(allDocCheckboxes.slice(gMeta.startIdx, gMeta.endIdx));
+        }
+      }
+
+      if (currentQ.type === 'choice') {
+        const optionsHtml = currentQ.options.map(opt => {
+          const isSuggested = currentQ.preselected && currentQ.preselected.toLowerCase() === opt.toLowerCase();
+          return `
+            <button type="button" data-q-option="${opt}" class="q-choice-btn px-3 py-1.5 rounded-[9px] border ${isSuggested ? 'border-[#4f5bd5] bg-[#4f5bd5]/[0.08] text-[#4f5bd5] font-semibold' : 'border-[#e2e5ec] bg-[#f8f9fb] hover:bg-white text-[#18191c] font-medium'} text-[12px] transition-colors cursor-pointer">
+              ${opt}
+            </button>
+          `;
+        }).join('');
+
+        ws.innerHTML = `
+          <div class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2 min-w-0">
+              <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentQ.title}</span>
+              <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">${pos} of ${total}</span>
+            </div>
+            ${currentQ.hint ? `<div class="text-[11px] text-[#68707e]">${currentQ.hint}</div>` : ''}
+            <div class="flex flex-wrap gap-1.5">${optionsHtml}</div>
+          </div>
+        `;
+
+        ws.querySelectorAll('.q-choice-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const chosen = btn.dataset.qOption;
+            populateDocumentFields({ [currentQ.key]: chosen }, 'Answered by you', { animate: true });
+            userConfirmedFieldKeys.add(currentQ.key);
+            pendingQuestionsQueue.shift();
+            resolvedQuestionsHistory.push({
+              ...currentQ,
+              answerDisplay: chosen,
+              shortLabel: currentQ.key === 'pets' ? `Pets: ${chosen}` : currentQ.key === 'evicted' ? `Evicted: ${chosen}` : chosen
+            });
+            if (currentQ.key === 'pets' && chosen === 'Yes') {
+              pendingQuestionsQueue.unshift({
+                key: 'petDetails',
+                title: 'Pet type and weight',
+                type: 'text',
+                placeholder: 'e.g. Dog, 28 lbs'
+              });
+            }
+            renderQuestionsStepWorkspace();
+          });
+        });
+      } else {
+        ws.innerHTML = `
+          <div class="w-full min-w-0 rounded-[14px] border border-[#4f5bd5]/45 bg-white p-3 shadow-xs flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2 min-w-0">
+              <span class="text-[13px] font-semibold text-[#18191c] truncate">${currentQ.title}</span>
+              <span class="text-[11px] font-semibold text-[#4f5bd5] shrink-0">${pos} of ${total}</span>
+            </div>
+            <div class="flex items-center gap-1.5 w-full min-w-0">
+              <input type="text" id="stepQuestionTextInput" placeholder="${currentQ.placeholder || (currentQ.type === 'date' ? 'MM-DD-YYYY (e.g. 01-15-2027)' : 'Type your answer...')}" class="flex-1 min-w-0 h-8 px-2.5 rounded-[8px] border border-[#e2e5ec] focus:border-[#4f5bd5] text-[12.5px] text-[#18191c] outline-none bg-white" />
+              <button type="button" id="stepQuestionSaveBtn" class="h-8 px-3 rounded-[8px] bg-[#4f5bd5] hover:bg-[#424ec2] text-white text-[12px] font-semibold cursor-pointer shrink-0">Save</button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('stepQuestionSaveBtn')?.addEventListener('click', () => {
+          const rawVal = document.getElementById('stepQuestionTextInput')?.value.trim() || '';
+          if (!rawVal) return;
+          const formatted = currentQ.type === 'date' ? formatDobDigits(rawVal) : rawVal;
+          populateDocumentFields({ [currentQ.key]: rawVal }, 'Answered by you', { animate: true });
+          userConfirmedFieldKeys.add(currentQ.key);
+          pendingQuestionsQueue.shift();
+          resolvedQuestionsHistory.push({
+            ...currentQ,
+            answerDisplay: formatted,
+            shortLabel: formatted
+          });
+          renderQuestionsStepWorkspace();
+        });
+      }
+
+      scrollActiveWorkspaceIntoView();
+    }
+
+    function activateWorkflowStep(stepId) {
+      activeWorkflowStep = stepId;
+      updateThinStepProgressLine();
+      if (stepId === 'discrepancies') {
+        renderDiscrepancyStepWorkspace();
+      } else if (stepId === 'verify') {
+        renderVerifyValuesStepWorkspace();
+      } else if (stepId === 'questions') {
+        renderQuestionsStepWorkspace();
+      } else if (stepId === 'sign') {
+        renderSignHandoffWorkspace();
+      }
+    }
+
+    function resumeActiveFlow() {
+      const nextStep = getFirstUnfinishedStepId();
+      activateWorkflowStep(nextStep);
+    }
+
+    function bindFeedbackButtons(container) {
+      container.querySelector('.msg-copy-btn')?.addEventListener('click', () => {
+        const text = container.querySelector('.ai-msg-body')?.textContent?.trim() || '';
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+        showToast('Copied to clipboard');
+      });
+    }
+
+    function hideOnboardingTooltip() {
+      if (!autofillOnboardingTooltip) return;
+      autofillOnboardingTooltip.classList.add('opacity-0', 'translate-y-1');
+      setTimeout(() => {
+        autofillOnboardingTooltip.classList.add('hidden');
+      }, 220);
+    }
+
+    function showOnboardingTooltip() {
+      if (!autofillOnboardingTooltip || currentMode !== 'edit') return;
+      updateConfirmPrefillButtonLabel();
+      autofillOnboardingTooltip.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        autofillOnboardingTooltip.classList.remove('opacity-0', 'translate-y-1');
+      });
+    }
+
+    function activateAutofillWorkspace() {
+      currentMode = 'autofill';
+      hideOnboardingTooltip();
+      document.querySelectorAll('.mode-tab').forEach(t => {
+        const isSelected = t.dataset.mode === 'autofill';
+        t.classList.toggle('bg-[#ebedf2]', isSelected);
+        t.classList.toggle('text-[#18191c]', isSelected);
+        t.classList.toggle('text-[#4a4f5a]', !isSelected);
+        t.classList.toggle('hover:bg-[#f1f3f5]', !isSelected);
+      });
+      if (floatingToolbar) floatingToolbar.classList.add('hidden');
+      if (signFloatingToolbar) {
+        signFloatingToolbar.classList.add('hidden');
+        signFloatingToolbar.classList.remove('flex');
+      }
+      documentSheet.classList.add('autofill-active');
+      if (fieldProgressPill) {
+        fieldProgressPill.classList.remove('hidden');
+        fieldProgressPill.classList.add('flex');
+      }
+      updateFieldCounter();
+      setSidebarAssistantMode(true);
+      toggleAiSidebar(true);
+    }
+
+    function runInitialDocumentScan({ openAutofillAfter = false } = {}) {
+      if (isScanningDocument) return;
+      isScanningDocument = true;
+      if (autofillScanningLoader) autofillScanningLoader.classList.remove('hidden');
+      if (autofillCounter) autofillCounter.classList.add('hidden');
+
+      activeScanTimer = setTimeout(() => {
+        isScanningDocument = false;
+        hasDetectedFieldsOnce = true;
+        if (autofillScanningLoader) autofillScanningLoader.classList.add('hidden');
+        if (autofillCounter) autofillCounter.classList.remove('hidden');
+        updateFieldCounter();
+        if (openAutofillAfter) {
+          activateAutofillWorkspace();
+        } else {
+          showOnboardingTooltip();
+        }
+      }, 650);
+    }
+
+    // Mode tabs (Edit / Auto-fill / Sign)
+    document.querySelectorAll('.mode-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        const targetMode = tab.dataset.mode;
+        if (targetMode === 'autofill') {
+          activateAutofillWorkspace();
+          return;
+        }
+        currentMode = targetMode;
+        hideOnboardingTooltip();
+        document.querySelectorAll('.mode-tab').forEach(t => {
+          const isSelected = t.dataset.mode === targetMode;
+          t.classList.toggle('bg-[#ebedf2]', isSelected);
+          t.classList.toggle('text-[#18191c]', isSelected);
+          t.classList.toggle('text-[#4a4f5a]', !isSelected);
+          t.classList.toggle('hover:bg-[#f1f3f5]', !isSelected);
+        });
+
+        if (targetMode === 'edit') {
+          if (floatingToolbar) floatingToolbar.classList.remove('hidden');
+          if (signFloatingToolbar) {
+            signFloatingToolbar.classList.add('hidden');
+            signFloatingToolbar.classList.remove('flex');
+          }
+          documentSheet.classList.remove('autofill-active');
+          if (fieldProgressPill) {
+            fieldProgressPill.classList.add('hidden');
+            fieldProgressPill.classList.remove('flex');
+          }
+          hideFormatTooltip();
+        } else if (targetMode === 'sign') {
+          if (floatingToolbar) floatingToolbar.classList.add('hidden');
+          if (signFloatingToolbar) {
+            signFloatingToolbar.classList.remove('hidden');
+            signFloatingToolbar.classList.add('flex');
+          }
+          documentSheet.classList.remove('autofill-active');
+          if (fieldProgressPill) {
+            fieldProgressPill.classList.add('hidden');
+            fieldProgressPill.classList.remove('flex');
+          }
+          hideFormatTooltip();
+        }
+        updateCanvasVisibleCentering();
+      });
+    });
+
+    // Onboarding tooltip & AI orb / sidebar controls
+    tryAutofillCtaBtn?.addEventListener('click', activateAutofillWorkspace);
+    skipAutofillCtaBtn?.addEventListener('click', hideOnboardingTooltip);
+    closeOnboardingTooltipX?.addEventListener('click', hideOnboardingTooltip);
+
+    aiOrbBtn?.addEventListener('click', () => {
+      if (currentMode === 'edit' || currentMode === 'sign') {
+        setSidebarAssistantMode(false);
+      } else {
+        setSidebarAssistantMode(true);
+      }
+      toggleAiSidebar();
+    });
+
+    document.getElementById('sidebarAutofillBtn')?.addEventListener('click', activateAutofillWorkspace);
+    closeAiSidebarBtn?.addEventListener('click', () => toggleAiSidebar(false));
+    closeFormAssistantBtn?.addEventListener('click', () => toggleAiSidebar(false));
+
+    // Zoom controls
+    document.getElementById('zoomInBtn')?.addEventListener('click', () => {
+      isAutoFit = false;
+      currentScale = Math.min(1.6, +(currentScale + 0.1).toFixed(2));
+      applyScale();
+    });
+    document.getElementById('zoomOutBtn')?.addEventListener('click', () => {
+      isAutoFit = false;
+      currentScale = Math.max(0.5, +(currentScale - 0.1).toFixed(2));
+      applyScale();
+    });
+    document.getElementById('zoomResetBtn')?.addEventListener('click', () => {
+      isAutoFit = !isAutoFit;
+      if (!isAutoFit) currentScale = 1;
+      fitDocumentToViewport();
+    });
+
+    // Next empty field (Tab) navigation
+    nextEmptyFieldBtn?.addEventListener('click', () => {
+      const descriptors = getRequiredFieldKeys();
+      const firstEmpty = descriptors.find(d => !d.isFilled);
+      if (firstEmpty && firstEmpty.targets[0]) {
+        focusAndPulseDocumentTargets(firstEmpty.targets);
+        if (typeof firstEmpty.targets[0].focus === 'function') {
+          firstEmpty.targets[0].focus();
+        }
+      } else {
+        showToast('All required fields are filled');
+      }
+    });
+
+    // Step progress popover toggle
+    thinStepProgressBtn?.addEventListener('click', () => {
+      if (!expandedStepsPopover) return;
+      const isHidden = expandedStepsPopover.classList.contains('hidden');
+      expandedStepsPopover.classList.toggle('hidden', !isHidden);
+      expandedStepsPopover.classList.toggle('flex', isHidden);
+    });
+
+    // Filling for [Name] dropdown & source toggles
+    fillingForHeaderBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!fillingForDropdownMenu) return;
+      const isHidden = fillingForDropdownMenu.classList.contains('hidden');
+      fillingForDropdownMenu.classList.toggle('hidden', !isHidden);
+      fillingForDropdownMenu.classList.toggle('flex', isHidden);
+    });
+
+    document.getElementById('switchToMainChatBtn')?.addEventListener('click', () => {
+      fillingForDropdownMenu?.classList.add('hidden');
+      fillingForDropdownMenu?.classList.remove('flex');
+      setSidebarAssistantMode(false);
+    });
+
+    toggleEditSourcesBtn?.addEventListener('click', () => {
+      isEditingSources = !isEditingSources;
+      prefillSourcesList?.querySelectorAll('.prefill-source-row').forEach(row => {
+        row.classList.toggle('cursor-pointer', isEditingSources);
+        row.querySelector('.source-toggle-badge')?.classList.toggle('hidden', !isEditingSources);
+      });
+    });
+
+    prefillSourcesList?.querySelectorAll('.prefill-source-row').forEach(row => {
+      row.addEventListener('click', () => {
+        if (!isEditingSources) return;
+        const nextEnabled = row.dataset.enabled !== 'true';
+        row.dataset.enabled = nextEnabled ? 'true' : 'false';
+        row.classList.toggle('opacity-50', !nextEnabled);
+        const badge = row.querySelector('.source-toggle-badge');
+        if (badge) badge.textContent = nextEnabled ? 'On' : 'Off';
+        updateConfirmPrefillButtonLabel();
+      });
+    });
+
+    // Form '+' attachment menu & Sign toolbar quick placement
+    formPlusBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!formPlusMenu) return;
+      const isHidden = formPlusMenu.classList.contains('hidden');
+      formPlusMenu.classList.toggle('hidden', !isHidden);
+      formPlusMenu.classList.toggle('flex', isHidden);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (fillingForDropdownMenu && !fillingForDropdownMenu.contains(e.target) && !fillingForHeaderBtn?.contains(e.target)) {
+        fillingForDropdownMenu.classList.add('hidden');
+        fillingForDropdownMenu.classList.remove('flex');
+      }
+      if (formPlusMenu && !formPlusMenu.contains(e.target) && !formPlusBtn?.contains(e.target)) {
+        formPlusMenu.classList.add('hidden');
+        formPlusMenu.classList.remove('flex');
+      }
+    });
+
+    document.getElementById('signToolbarPlaceSignBtn')?.addEventListener('click', () => {
+      placeInteractiveSignatureAndDate();
+    });
+
+    // Kick off initial document field scan on load
     updateConfirmPrefillButtonLabel();
+    runInitialDocumentScan({ openAutofillAfter: false });
 
     function appendAiMessage(role, text) {
       aiChatEmptyState.classList.add('hidden');
@@ -5692,7 +4787,7 @@
           if (actionsEl) {
             actionsEl.classList.remove('opacity-0', 'pointer-events-none');
           }
-        });
+        }, aiChatMessages.parentElement);
       }
     }
 
